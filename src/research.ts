@@ -1,0 +1,250 @@
+import { getProfile, profile, type ProfileId } from './competition';
+
+export type Research = {
+  title: string;
+  subject: string;
+  grade: string;
+  count: string;
+  baseline: string;
+  goal: string;
+  unit: string;
+  period: string;
+};
+
+export type Lesson = { id: string; date: string; activity: string; observation: string };
+export type Metric = {
+  label: string;
+  unit: string;
+  before: string;
+  beforeN: string;
+  after: string;
+  afterN: string;
+  sameGroup: boolean;
+};
+export type Evidence = { lessons: Lesson[]; metric: Metric };
+export type Kind = 'plan' | 'report';
+export type DataTable = { title: string; headers: [string, string, string, string]; rows: [string, string, string, string][] };
+export type Section = { id: string; title: string; paragraphs: string[]; table?: DataTable; missing?: boolean; edited?: boolean };
+export type Draft = { inputs: Research; evidence: Evidence; plan: Section[]; report: Section[] };
+export type Project = { version: 1; profileId: ProfileId; inputs: Research; evidence: Evidence; draft: Draft | null };
+
+export const kindLabels: Record<Kind, string> = { plan: '연구계획서', report: '연구보고서' };
+export const blankResearch: Research = { title: '', subject: '', grade: '', count: '', baseline: '', goal: '', unit: '', period: '' };
+export const blankMetric: Metric = { label: '', unit: '점', before: '', beforeN: '', after: '', afterN: '', sameGroup: false };
+export const blankEvidence: Evidence = { lessons: [], metric: blankMetric };
+export const newProject = (profileId: ProfileId): Project => ({ version: 1, profileId, inputs: blankResearch, evidence: blankEvidence, draft: null });
+export const blankProject = newProject(profile.id);
+
+export const exampleResearch: Research = {
+  title: '실험 증거를 연결하는 과학 설명 수업 연구',
+  subject: '과학',
+  grade: '5',
+  count: '24',
+  baseline: '가상 학급에서는 관찰 결과를 기록하지만, 어떤 기록이 자신의 설명을 뒷받침하는지 말하는 데 어려움이 있다.',
+  goal: '관찰 증거를 선택하고 증거와 주장을 연결하는 과학 설명력을 기른다.',
+  unit: '관찰 결과를 활용한 과학적 설명',
+  period: '4차시 운영 예정',
+};
+
+export const contestExamples: Partial<Record<ProfileId, Research>> = {
+  'digital-national-20-2026': { ...exampleResearch, title: '디지털 공동기록으로 과학 설명 고치기', unit: '실험 결과와 디지털 협업 기록', goal: '공동기록에서 증거를 찾아 자신의 설명을 수정하고 수정 이유를 밝힌다.' },
+  'materials-national-57-2026': { ...exampleResearch, subject: '수학', title: '분수 크기를 비교하는 조립형 활동판', baseline: '가상 학급 학생들은 분수를 기호로 비교할 수 있지만 그림으로 그 이유를 설명하기 어렵다.', unit: '분수의 크기 비교', goal: '두 분수의 크기를 조립형 활동판으로 나타내고 비교의 근거를 설명한다.' },
+  'character-national-2026': { ...exampleResearch, subject: '도덕', title: '존중을 실천하는 학급 대화', baseline: '가상 학급 모둠 대화에서 친구의 의견을 끝까지 듣지 않고 자신의 의견을 반복하는 모습이 관찰되었다.', unit: '존중과 협력', goal: '친구의 말을 요약하고 서로의 제안을 존중하는 표현으로 답한다.' },
+  'field-national-70-2026': { ...exampleResearch, subject: '국어', title: '근거에 응답하는 독서 대화로 읽기 참여 높이기', baseline: '가상 학급에서 읽기 토론에 참여하는 학생이 일부에 집중되고 근거를 제시하는 발언이 적다.', unit: '읽기 토의', goal: '학생마다 글 속 근거를 들어 말하고 친구 설명에 질문으로 응답한다.' },
+};
+
+const strategies: Record<string, [string, string, string]> = {
+  과학: ['관찰·실험 기록에서 설명에 쓸 근거를 한 가지 고른다.', '같은 기록에 대한 설명을 모둠에서 비교한다.', '새로운 관찰 자료로 주장과 근거를 연결한다.'],
+  국어: ['텍스트에서 자신의 해석을 뒷받침하는 표현을 찾는다.', '서로 다른 해석과 근거를 비교하고 질문을 남긴다.', '새 글에 자신의 해석과 근거를 연결한다.'],
+  수학: ['문제의 조건을 표·식·그림 중 하나로 표현한다.', '서로 다른 풀이의 근거와 적용 조건을 비교한다.', '조건을 바꾼 문제에 전략을 다시 적용한다.'],
+  사회: ['지역이나 사회 현상에 대한 자료를 비교한다.', '모둠별 해석을 질문과 근거로 점검한다.', '새 자료를 읽고 자신의 판단과 근거를 정리한다.'],
+  영어: ['짧은 말이나 글에서 표현의 쓰임을 확인한다.', '짝과 대화하며 표현을 고르고 서로 의견을 준다.', '바뀐 상황에서 같은 표현을 써 보고 이유를 말한다.'],
+  체육: ['핵심 동작이나 팀 활동의 수행 기준을 확인한다.', '짝의 수행을 안전하게 관찰하고 구체적인 피드백을 주고받는다.', '새 상황에 동작을 적용하고 수행 과정을 성찰한다.'],
+};
+
+function tidy(text: string) {
+  return text.trim().replace(/\s+/g, ' ');
+}
+
+export function researchTitle(research: Research) {
+  return tidy(research.title) || `초등 ${research.grade || '학년 미정'}${research.grade ? '학년' : ''} ${tidy(research.subject) || '교과'} 수업 실천 연구`;
+}
+
+export function validateResearch(research: Research) {
+  const missing: Partial<Record<keyof Research, string>> = {};
+  if (!tidy(research.subject)) missing.subject = '교과 또는 영역을 입력해 주세요.';
+  if (!/^[1-6]$/.test(research.grade)) missing.grade = '초등 학년을 선택해 주세요.';
+  if (research.count && !/^[1-9]\d{0,2}$/.test(research.count)) missing.count = '1~999명 또는 빈칸으로 입력해 주세요.';
+  if (tidy(research.baseline).length < 5) missing.baseline = '학생이 보인 어려움이나 관찰한 점을 5자 이상 적어 주세요.';
+  if (tidy(research.goal).length < 5) missing.goal = '바꾸고 싶은 학습 행동이나 역량을 5자 이상 적어 주세요.';
+  return missing;
+}
+
+const row = (id: string, title: string, paragraphs: string[], table?: DataTable, missing = false): Section => ({ id, title, paragraphs, table, missing });
+const logHeaders: DataTable['headers'] = ['기록', '실행일', '수업 활동', '관찰 내용'];
+
+function inputDescriptions(research: Research) {
+  return {
+    context: `초등 ${research.grade}학년 · ${tidy(research.subject)} · ${research.count ? `${research.count}명` : '인원 미정'}`,
+    unit: tidy(research.unit) || '단원 확정 필요',
+    period: tidy(research.period) || '연구 기간 확정 필요',
+  };
+}
+
+function plannedActivities(research: Research): DataTable {
+  const [select, compare, transfer] = strategies[tidy(research.subject)] ?? [
+    '목표와 연결된 과제에서 답과 판단 근거를 기록한다.',
+    '모둠에서 답과 전략을 비교하고 수정할 점을 정한다.',
+    '새로운 과제에서 같은 기준을 적용한 뒤 수행을 성찰한다.',
+  ];
+  return {
+    title: '수업 실천 계획', headers: ['순서', '실천 과제', '학습 활동', '수집할 자료'],
+    rows: [
+      ['1차시', '출발점 확인', '목표에 연결되는 수행 과제를 제시하고 학생의 처음 반응을 확인한다.', '사전 과제 응답'],
+      ['2차시', '근거 찾기', select, '개별 활동 기록'],
+      ['3차시', '비교와 수정', compare, '초안과 수정 기록'],
+      ['4차시', '전이와 성찰', transfer, '사후 수행과 성찰 기록'],
+    ],
+  };
+}
+
+function finiteValue(value: string) {
+  return /^-?\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value));
+}
+
+function sampleSize(value: string) {
+  return /^[1-9]\d{0,2}$/.test(value);
+}
+
+export function summarizeMetric(metric: Metric) {
+  const values = [metric.before, metric.after];
+  const percent = tidy(metric.unit) === '%';
+  const validValues = values.every(value => finiteValue(value) && (!percent || (Number(value) >= 0 && Number(value) <= 100)));
+  const sizesReady = sampleSize(metric.beforeN) && sampleSize(metric.afterN);
+  const hasLabel = Boolean(tidy(metric.label) && tidy(metric.unit));
+  const comparable = hasLabel && validValues && sizesReady && Number(metric.beforeN) === Number(metric.afterN) && metric.sameGroup;
+  const difference = comparable ? Number((Number(metric.after) - Number(metric.before)).toFixed(4)) : null;
+  return { validValues, sizesReady, hasLabel, comparable, difference };
+}
+
+export function reportEvidence(evidence: Evidence, profileId: ProfileId = profile.id): Section[] {
+  const lessons = evidence.lessons.filter(lesson => tidy(lesson.activity));
+  const metric = evidence.metric;
+  const stats = summarizeMetric(metric);
+  const logs = lessons.length ? row('practice', '실제 수업 운영', [
+    `등록한 실행 기록 ${lessons.length}건을 정리했다.`,
+  ], {
+    title: '수업 실행 기록', headers: logHeaders,
+    rows: lessons.map((lesson, i) => [`${i + 1}`, lesson.date || '일자 확인 필요', tidy(lesson.activity), tidy(lesson.observation) || '관찰 미입력']),
+  }) : row('practice', '실제 수업 운영', ['실제 실행 내용 입력 필요: 수업 날짜, 활동, 관찰을 등록한다.'], undefined, true);
+
+  const resultText = stats.difference === null
+    ? '비교 조건 확인 필요: 동일한 학생과 측정 기준인지 확인하고 사전·사후 유효 인원을 입력한다. 변화에 관한 해석은 보류한다.'
+    : `같은 학생의 집계값 변화(사후 − 사전)는 ${stats.difference > 0 ? '+' : ''}${stats.difference}${tidy(metric.unit) === '%' ? '%p' : tidy(metric.unit)}이다. 연구 효과 해석에는 실제 기록과 검증 방법의 검토가 필요하다.`;
+
+  const results = stats.hasLabel && stats.validValues ? row('results', '검증과 결과', [resultText], {
+    title: tidy(metric.label), headers: ['측정 시점', '입력 값', '단위', '유효 인원'],
+    rows: [
+      ['사전', metric.before, tidy(metric.unit), sampleSize(metric.beforeN) ? `${metric.beforeN}명` : '미입력'],
+      ['사후', metric.after, tidy(metric.unit), sampleSize(metric.afterN) ? `${metric.afterN}명` : '미입력'],
+    ],
+  }, !stats.comparable) : row('results', '검증과 결과', ['사후 자료 입력 필요: 지표명, 비교할 사전·사후 집계와 유효 인원을 등록한다.'], undefined, true);
+
+  const conclusion = row('conclusion', '결론과 제언', stats.comparable && lessons.length ? [
+    '등록한 수업 기록과 사전·사후 집계를 함께 검토한다. 변화에 대한 연구자의 해석, 관찰이 뒷받침하는 범위, 연구의 한계와 다음 수업 개선 방향을 확인해 작성한다.',
+  ] : ['결론 작성 전 확인: 실행·결과의 근거를 보완한 뒤 해석과 적용 범위를 작성한다.'], undefined, !stats.comparable || !lessons.length);
+  const documents = getProfile(profileId).documents;
+  const sections = [logs, results, conclusion];
+  return documents ? sections.map((section, i) => ({
+    ...section,
+    title: documents.report[i + 2],
+    paragraphs: [section.paragraphs[0], ...(i === 0 ? [documents.actionGuide] : i === 1 ? [documents.evidenceGuide] : [])],
+  })) : sections;
+}
+
+export interface DraftProvider {
+  generate(inputs: Research, evidence: Evidence, profileId?: ProfileId): Draft;
+}
+
+export const localDraftProvider: DraftProvider = {
+  generate(inputs, evidence, profileId = profile.id) {
+    if (Object.keys(validateResearch(inputs)).length) throw new Error('연구 기본 정보를 확인해 주세요.');
+    const details = inputDescriptions(inputs);
+    const design = [
+      `대상과 교과: ${details.context}. 단원: ${details.unit}. 운영 기간: ${details.period}.`,
+      `관찰한 출발점: ${tidy(inputs.baseline)}`,
+      `개선 목표: ${tidy(inputs.goal)}`,
+    ];
+    const question = `어떤 ${tidy(inputs.subject)} 수업 전략이 위 개선 목표와 관련된 학생 수행의 변화를 돕는가?`;
+    const activities = plannedActivities(inputs);
+    const plan = [
+      row('need', '연구의 필요성', [design[1], '수업에서 나타난 어려움을 구체적인 학습 행동으로 파악하고 차시별 수행과 성찰을 모아 살핀다.']),
+      row('question', '연구 목적과 질문', [design[2], `연구 질문: ${question}`]),
+      row('design', '연구 대상과 설계', [design[0], '학생 실태 진단 → 실천 과제 운영 → 검증과 성찰 순으로 진행할 계획이다.']),
+      row('schedule', '수업 실천 과제와 일정', ['아래 차시는 운영안이다. 학급과 단원에 맞게 순서와 일정을 조정한다.'], activities),
+      row('measure', '검증 계획', ['시작과 종료 시점에 같은 기준을 적용한 과제를 실시한다. 과제 결과와 관찰 기록을 짝지어 변화가 나타난 행동을 확인한다.', '유효 인원과 결측 여부를 기록하고 학생 이름 대신 익명으로 요약한다.']),
+      row('expected', '예상 효과', ['실천 과제에 참여하면서 개선 목표와 관련한 학생 수행이 나아질 것으로 예상한다. 변화의 크기와 적용 범위는 수업 후 증거를 확인해 서술한다.']),
+    ];
+    const report = [
+      row('overview', '연구 배경과 목적', [design[1], design[2], `연구 질문: ${question}`]),
+      row('method', '연구 설계와 방법', [design[0], '계획 단계에서 정한 과제와 실제로 운영한 내용을 연결한다. 같은 측정 기준을 적용했는지 확인하고 변경한 활동은 운영 기록에 남긴다.']),
+      ...reportEvidence(evidence, profileId),
+      row('appendix', '참고 자료와 부록', ['실제 사용한 문헌과 자료에 저자, 자료명, 발행일과 접근 정보를 입력한다. 익명화한 수업 자료와 검사 도구의 위치를 덧붙인다.'], undefined, true),
+    ];
+    const documents = getProfile(profileId).documents;
+    if (documents) {
+      plan.forEach((section, i) => { section.title = documents.plan[i]; });
+      report.forEach((section, i) => { section.title = documents.report[i]; });
+      plan[2].paragraphs.push(documents.designGuide);
+      plan[4].paragraphs.push(documents.evidenceGuide);
+      report[1].paragraphs.push(documents.designGuide);
+      if (profileId === 'materials-national-57-2026') {
+        plan[3].paragraphs = ['재료 조달, 시제품 검토, 수업 적용과 개선 순서로 진행한다. 아래 표의 세부 내용은 실제 일정에 맞춰 채운다.'];
+        plan[3].table = {
+          title: '교육자료 제작 계획', headers: ['단계', '제작 과제', '확인 항목', '남길 자료'],
+          rows: [
+            ['1', '설계', '주자료·보조자료·규격', '설계도'],
+            ['2', '제작', '재료·수량·비용', '제작 과정 사진'],
+            ['3', '현장 적용', '수업 단계와 사용 방법', '관찰 기록'],
+            ['4', '개선·보급', '수정 이유와 보급 조건', '비용 및 사용 안내'],
+          ],
+        };
+      }
+    }
+    return { inputs, evidence, plan, report };
+  },
+};
+
+export function carryEdits(next: Section[], current: Section[]) {
+  return next.map(section => {
+    const previous = current.find(item => item.id === section.id);
+    return previous?.edited ? { ...section, paragraphs: previous.paragraphs, edited: true } : section;
+  });
+}
+
+export function updateReport(draft: Draft, evidence: Evidence, profileId: ProfileId = profile.id): Draft {
+  const updates = reportEvidence(evidence, profileId);
+  const reconciled = carryEdits(updates, draft.report);
+  return { ...draft, evidence, report: draft.report.map(section => reconciled.find(next => next.id === section.id) ?? section) };
+}
+
+export function changedFields(saved: Draft | null, inputs: Research, evidence: Evidence) {
+  return {
+    inputs: Boolean(saved && JSON.stringify(saved.inputs) !== JSON.stringify(inputs)),
+    evidence: Boolean(saved && JSON.stringify(saved.evidence) !== JSON.stringify(evidence)),
+  };
+}
+
+export function commonReviewStatuses(draft: Draft) {
+  const lessons = draft.evidence.lessons.filter(lesson => tidy(lesson.activity));
+  let practice = '보완 필요';
+  if (lessons.length && lessons.every(lesson => lesson.date && tidy(lesson.observation))) practice = '기록 입력됨';
+  return {
+    practice,
+    method: summarizeMetric(draft.evidence.metric).comparable ? '비교 조건 입력됨' : '보완 필요',
+    originality: '직접 확인',
+    sources: '직접 확인',
+  };
+}
+
+export const evidenceIds = new Set(['practice', 'results', 'conclusion']);
