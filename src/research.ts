@@ -235,6 +235,12 @@ export function changedFields(saved: Draft | null, inputs: Research, evidence: E
   };
 }
 
+export function exportBlocker(kind: Kind, changes: ReturnType<typeof changedFields>) {
+  if (changes.inputs) return 'inputs';
+  if (kind === 'report' && changes.evidence) return 'evidence';
+  return null;
+}
+
 export function commonReviewStatuses(draft: Draft) {
   const lessons = draft.evidence.lessons.filter(lesson => tidy(lesson.activity));
   let practice = '보완 필요';

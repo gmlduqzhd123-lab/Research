@@ -1,6 +1,7 @@
 export const profile = {
   id: 'elementary-jeonnam-2026-draft-v1',
   title: '수업혁신사례연구대회',
+  shortTitle: '수업혁신사례연구대회',
   track: '초등 부문',
   edition: '2026학년도 · 전남 초등 도대회',
   status: '2026 전남 공문 원본 확인 필요',
@@ -31,12 +32,13 @@ export const commonReview = {
 } as const;
 
 type Item = { label: string; detail: string };
-type Criterion = { id: string; title: string; points?: number; plan: string; report: string };
+type Criterion = { id: string; title: string; points?: number; plan: string; report: string; reportSection?: string };
 type Source = { title: string; detail: string; url: string };
 type Chapters = readonly [string, string, string, string, string, string];
 export type ContestProfile = {
   id: string;
   title: string;
+  shortTitle: string;
   track: string;
   edition: string;
   status: string;
@@ -72,7 +74,7 @@ const criterion = (id: string, title: string, points: number, plan: string, repo
 
 const nationalProfiles = [
   {
-    id: 'digital-national-20-2026', title: '디지털교육연구대회', track: '디지털 교수·학습분과 · 초등',
+    id: 'digital-national-20-2026', title: '디지털교육연구대회', shortTitle: '디지털교육연구대회', track: '디지털 교수·학습분과 · 초등',
     edition: '2026년 제20회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
     layout: 'digital',
     requirements: [
@@ -90,11 +92,11 @@ const nationalProfiles = [
       title: '디지털 교수·학습분과 심사기준 · 100점', citation: '제20회 전국 요강 III-1 라·바, 서식 3-1',
       criteria: [
         criterion('originality', '연구 목적의 독창성', 20, '학급 여건과 선행 사례를 비교합니다.', '연구 배경에서 차별점을 제시합니다.'),
-        criterion('method', '연구방법의 타당성', 10, '교과 목표와 디지털 전략을 연결합니다.', '연구 방법에서 과제·평가의 타당성을 설명합니다.'),
+        { ...criterion('method', '연구방법의 타당성', 10, '교과 목표와 디지털 전략을 연결합니다.', '연구 방법에서 과제·평가의 타당성을 설명합니다.'), reportSection: 'method' },
         criterion('practice', '연구 활동의 체계성', 15, '학생 활동과 교사 개입을 계획합니다.', '연구 내용에서 실제 활동·산출물을 연결합니다.'),
         criterion('method', '연구 결과의 효과성', 15, '적합한 검증 지표와 자료를 정합니다.', '연구 결과에서 변화와 근거를 대조합니다.'),
         criterion('transfer', '일반화 가능성', 20, '다른 학급의 적용 조건을 고려합니다.', '결론에서 재현 조건과 제한점을 제시합니다.'),
-        criterion('sources', '학교 현장 시사성', 20, '수업 개선에 줄 시사점을 구상합니다.', '결과에서 제언을 도출하고 출처를 확인합니다.'),
+        { ...criterion('sources', '학교 현장 시사성', 20, '수업 개선에 줄 시사점을 구상합니다.', '결과에서 제언을 도출하고 출처를 확인합니다.'), reportSection: 'conclusion' },
       ],
     },
     documents: {
@@ -108,7 +110,7 @@ const nationalProfiles = [
     },
   },
   {
-    id: 'materials-national-57-2026', title: '전국교육자료전', track: '교육자료 제작 · 초등',
+    id: 'materials-national-57-2026', title: '전국교육자료전', shortTitle: '전국교육자료전', track: '교육자료 제작 · 초등',
     edition: '2026년도 제57회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
     layout: 'kfta',
     requirements: [
@@ -142,7 +144,7 @@ const nationalProfiles = [
     },
   },
   {
-    id: 'character-national-2026', title: '인성교육실천사례연구발표대회', track: '교원 부문 · 초등',
+    id: 'character-national-2026', title: '인성교육실천사례연구발표대회', shortTitle: '인성교육실천사례대회', track: '교원 부문 · 초등',
     edition: '2026학년도 · 전국 본선 준비', status: '2026 본선 운영 안내 일부 확인',
     submissionStatus: '검토용 · 2026 전국 본선 공문·심사표·서식 확인 필요',
     pending: [
@@ -179,7 +181,7 @@ const nationalProfiles = [
     },
   },
   {
-    id: 'field-national-70-2026', title: '전국현장교육연구대회', track: '교과분과 준비 · 초등',
+    id: 'field-national-70-2026', title: '전국현장교육연구대회', shortTitle: '전국현장교육연구대회', track: '교과분과 준비 · 초등',
     edition: '2026년도 제70회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
     layout: 'kfta',
     requirements: [

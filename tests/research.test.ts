@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankEvidence, blankMetric, blankProject, blankResearch, carryEdits, changedFields, commonReviewStatuses, exampleResearch, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
+import { blankEvidence, blankMetric, blankProject, blankResearch, carryEdits, changedFields, commonReviewStatuses, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
 import { parseBackup } from '../src/storage';
 import { documentLabels, getProfile, profiles } from '../src/competition';
 
@@ -50,6 +50,19 @@ test('imports the full draft and rejects malformed or mismatched documents', () 
   assert.equal(parseBackup(JSON.stringify(project)).draft?.inputs.grade, '5');
   assert.throws(() => parseBackup(JSON.stringify({ ...project, profileId: 'other' })), /백업/);
   assert.throws(() => parseBackup(JSON.stringify({ ...project, draft: { ...draft, report: draft.report.slice(0, 3) } })), /문서 구조/);
+});
+
+test('pending evidence blocks only the report while pending research inputs block both files', () => {
+  const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
+  const evidence = { ...blankEvidence, lessons: [{ id: 'lesson-1', date: '', activity: '가상 실행', observation: '' }] };
+  const pendingEvidence = changedFields(draft, exampleResearch, evidence);
+  assert.equal(exportBlocker('plan', pendingEvidence), null);
+  assert.equal(exportBlocker('report', pendingEvidence), 'evidence');
+
+  const pendingInputs = changedFields(draft, { ...exampleResearch, grade: '4' }, evidence);
+  assert.equal(exportBlocker('plan', pendingInputs), 'inputs');
+  assert.equal(exportBlocker('report', pendingInputs), 'inputs');
+  assert.equal(exportBlocker('report', changedFields(updateReport(draft, evidence), exampleResearch, evidence)), null);
 });
 
 test('shows evidence readiness without approving originality or source use', () => {

@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { DraftEditor, EvidenceForm, ExportPanel, ResearchForm } from './components';
+import { ContestSummary, DraftEditor, EvidenceForm, ExportPanel, ResearchForm } from './components';
 import { downloadFile, makeHwpx } from './hwpx';
-import { carryEdits, changedFields, contestExamples, evidenceIds, exampleResearch, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research } from './research';
+import { carryEdits, changedFields, contestExamples, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { loadProject, parseBackup, saveProject, StorageConflict } from './storage';
 import './styles.css';
 
 const steps = [
-  { id: 'setup', label: '연구 정보', title: '연구의 출발점을 정리하세요', detail: '교과와 학년, 학생 실태, 개선 목표를 입력하면 두 문서의 초안을 만들 수 있습니다.' },
-  { id: 'draft', label: '초안 편집', title: '계획서와 보고서 초안', detail: '목차별로 내용을 살펴보고 학교 현장에 맞게 다듬으세요.' },
-  { id: 'evidence', label: '실행·근거', title: '실행과 검증 자료 기록', detail: '실제 수업과 측정 결과를 남기면 보고서에 반영할 수 있습니다.' },
-  { id: 'export', label: '점검·출력', title: '작성 상태 확인 및 한글 출력', detail: '근거가 필요한 항목을 확인하고 한글에서 편집할 수 있는 파일을 저장하세요.' },
+  { id: 'setup', label: '연구 정보', title: '연구 기본 정보' },
+  { id: 'draft', label: '초안 편집', title: '계획서와 보고서 초안' },
+  { id: 'evidence', label: '실행·근거', title: '실행과 검증 자료 기록' },
+  { id: 'export', label: '점검·출력', title: '작성 상태 확인 및 한글 출력' },
 ] as const;
 type Step = typeof steps[number]['id'];
 
@@ -43,6 +43,8 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
   const [saveLabel, setSaveLabel] = useState('저장 확인 중');
   const [saveIssue, setSaveIssue] = useState('');
   const [notice, setNotice] = useState('');
+  const [evidenceConfirmation, setEvidenceConfirmation] = useState('');
+  const [focusTarget, setFocusTarget] = useState('');
   const [errors, setErrors] = useState<Partial<Record<keyof Research, string>>>({});
   const [busy, setBusy] = useState<Kind | null>(null);
   const [projectMenu, setProjectMenu] = useState(false);
@@ -50,6 +52,7 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
   const inputFile = useRef<HTMLInputElement>(null);
   const revision = useRef(0);
   const loaded = useRef<Project>(initial);
+  const latestQueued = useRef<Project>(initial);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const storageBlocked = useRef(false);
 
@@ -75,13 +78,14 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
 
   useEffect(() => {
     if (!ready || project === loaded.current || storageBlocked.current) return;
+    latestQueued.current = project;
     setSaveLabel('저장 중…');
     queue.current = queue.current.then(async () => {
       if (storageBlocked.current) return;
       try {
         revision.current = await saveProject(project, revision.current);
         loaded.current = project;
-        setSaveLabel('저장됨');
+        if (latestQueued.current === project) setSaveLabel('저장됨');
         setSaveIssue('');
       } catch (error) {
         // Keep the editable copy available for backup after a conflict or quota error.
@@ -94,15 +98,45 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
     });
   }, [project, ready]);
 
+  useEffect(() => {
+    if (!focusTarget) return;
+    const target = document.getElementById(focusTarget);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest' });
+    setFocusTarget('');
+  }, [focusTarget]);
+
   const active = steps.find(item => item.id === step)!;
   const changes = changedFields(project.draft, project.inputs, project.evidence);
   const hasDraft = project.draft !== null;
   const canOpen = (next: Step) => ready && (next === 'setup' || next === 'evidence' || hasDraft);
 
-  function navigate(next: Step) {
+  function navigate(next: Step, target?: string) {
     setNotice('');
     setStep(next);
-    window.scrollTo(0, 0);
+    if (target) setFocusTarget(target);
+    else window.scrollTo(0, 0);
+  }
+
+  function openSection(documentKind: Kind, id: string) {
+    setKind(documentKind);
+    setSectionId(id);
+    navigate('draft', 'editor-section');
+  }
+
+  function openEvidence(target: 'practice' | 'method' | 'apply') {
+    if (target === 'apply') {
+      navigate('evidence', 'apply-evidence');
+      return;
+    }
+    if (target === 'method') {
+      navigate('evidence', 'metric-heading');
+      return;
+    }
+    const fields = ['date', 'activity', 'observation'] as const;
+    const focused = project.evidence.lessons.find(lesson => fields.some(field => !lesson[field].trim()));
+    const field = focused && fields.find(key => !focused[key].trim());
+    navigate('evidence', focused ? `lesson-${project.evidence.lessons.indexOf(focused)}-${field}` : 'add-lesson');
   }
 
   function generate(event: FormEvent<HTMLFormElement>) {
@@ -120,6 +154,7 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
       generated.report = carryEdits(generated.report, project.draft.report);
     }
     setProject(current => ({ ...current, draft: generated }));
+    setEvidenceConfirmation('');
     setKind('plan');
     setSectionId('');
     navigate('draft');
@@ -154,14 +189,12 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
     if (changes.inputs) { setNotice('기본 정보의 변경 내용을 반영하려면 연구 정보에서 초안을 갱신해 주세요.'); return; }
     const edited = project.draft.report.some(section => section.edited && evidenceIds.has(section.id));
     setProject(current => current.draft ? { ...current, draft: updateReport(current.draft, current.evidence, profileId) } : current);
-    setKind('report');
-    setSectionId('practice');
-    navigate('draft');
-    setNotice(edited ? '보고서 표에 기록을 반영했습니다. 교사가 편집한 본문은 유지했습니다.' : '보고서의 실행·검증·결론 부분에 기록을 반영했습니다.');
+    setEvidenceConfirmation(edited ? '보고서 표를 갱신했습니다. 직접 편집한 본문은 유지했습니다.' : '보고서의 실천 과정과 결과에 기록을 반영했습니다.');
+    setFocusTarget('evidence-confirmation');
   }
 
   async function download(kind: Kind) {
-    if (!project.draft || changes.evidence || changes.inputs || busy) return;
+    if (!project.draft || exportBlocker(kind, changes) || busy) return;
     setBusy(kind);
     try {
       downloadFile(await makeHwpx(project.draft, kind, profileId), `${profile.title} ${labels[kind]}.hwpx`);
@@ -181,6 +214,7 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
       if (restored.profileId !== profileId) throw new Error(`대회 선택에서 ${getProfile(restored.profileId).title}을 선택한 뒤 백업을 불러오세요.`);
       if (project !== initial && !window.confirm('이 대회의 현재 작업을 백업 파일로 바꿀까요?')) return;
       setProject(restored);
+      setEvidenceConfirmation('');
       setProjectMenu(false);
       setErrors({});
       navigate(restored.draft ? 'draft' : 'setup');
@@ -202,7 +236,7 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
               <button type="button" onClick={() => { downloadFile(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' }), '연구 프로젝트 백업.json'); setProjectMenu(false); }}>백업 다운로드</button>
               <button type="button" onClick={() => inputFile.current?.click()}>백업 불러오기</button>
               <button type="button" className="danger-text" onClick={() => setConfirmReset(value => !value)}>프로젝트 삭제</button>
-              {confirmReset && <div className="confirm-box"><p>이 대회에 저장된 프로젝트를 지울까요?</p><button type="button" onClick={() => { setProject(newProject(profileId)); setConfirmReset(false); setProjectMenu(false); setErrors({}); navigate('setup'); setNotice('프로젝트를 초기화했습니다.'); }}>삭제 확인</button></div>}
+              {confirmReset && <div className="confirm-box"><p>이 대회에 저장된 프로젝트를 지울까요?</p><button type="button" onClick={() => { setProject(newProject(profileId)); setEvidenceConfirmation(''); setConfirmReset(false); setProjectMenu(false); setErrors({}); navigate('setup'); setNotice('프로젝트를 초기화했습니다.'); }}>삭제 확인</button></div>}
             </div>}
           </div>
           <input type="file" accept="application/json,.json" ref={inputFile} hidden onChange={importBackup} />
@@ -210,27 +244,30 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
       </div>
     </header>
     <main className="workspace">
-      <section className="intro">
-        <div className="intro-content"><span className="context-label">{profile.title} · {profile.track}</span><h1>{active.title}</h1><p>{active.detail}</p></div>
-        <div className="intro-docs" aria-hidden="true"><div className="sheet back" /><div className="sheet front"><b /><i /><i /><i /></div></div>
-      </section>
-      <div className="contest-switch"><label htmlFor="contest-profile">대회 선택</label><select id="contest-profile" value={profileId} disabled={!ready || !!busy} onChange={event => { if (isProfileId(event.target.value)) onProfile(event.target.value); }}>
-        {profiles.map(item => <option key={item.id} value={item.id}>{item.title} · {item.edition}</option>)}
-      </select></div>
+      <div className="contest-switch">
+        <label htmlFor="contest-profile">대회 선택</label><select id="contest-profile" value={profileId} disabled={!ready || !!busy} onChange={event => { if (isProfileId(event.target.value)) onProfile(event.target.value); }}>
+          {profiles.map(item => <option key={item.id} value={item.id}>{item.shortTitle}</option>)}
+        </select>
+      </div>
+      <ContestSummary profile={profile} />
       <nav className="steps" aria-label="작성 단계">{steps.map((item, i) => <button key={item.id} type="button" aria-current={item.id === step ? 'step' : undefined} disabled={!canOpen(item.id)} onClick={() => navigate(item.id)}><span className="step-number">{i + 1}</span><span>{item.label}</span></button>)}</nav>
+      {step !== 'setup' && <div className="intro"><h1>{active.title}</h1></div>}
       <div className="announcements" aria-live="polite">
         {saveIssue && <div className="inline-note alert-note">{saveIssue}</div>}
         {notice && <div className="inline-note">{notice}</div>}
-        {step !== 'setup' && (changes.inputs || changes.evidence) && <div className="inline-note alert-note">{changes.inputs ? '기본 정보의 변경 사항을 반영하려면 연구 정보에서 초안을 다시 만들어 주세요.' : '실행·근거 화면에서 바뀐 기록을 보고서에 반영해 주세요.'}</div>}
+        {step === 'draft' && changes.inputs && <div className="inline-note alert-note">기본 정보에 변경 사항이 있습니다. <button type="button" className="text-button" onClick={() => navigate('setup', 'generate-draft')}>초안에 반영하러 가기</button></div>}
       </div>
       {!ready && <div className="surface" role="status">저장한 프로젝트를 확인하고 있습니다…</div>}
-      {ready && step === 'setup' && <ResearchForm profile={profile} values={project.inputs} errors={errors} onChange={setInput} onSubmit={generate} onExample={() => { if (JSON.stringify(project) !== JSON.stringify(initial) && !window.confirm('이 대회의 현재 프로젝트를 가상 예시로 바꿀까요?')) return; setProject({ ...newProject(profileId), inputs: contestExamples[profileId] ?? exampleResearch }); setErrors({}); setNotice('가상의 초등 연구 예시를 불러왔습니다.'); }} />}
+      {ready && step === 'setup' && <ResearchForm profile={profile} values={project.inputs} errors={errors} onChange={setInput} onSubmit={generate} onExample={() => { if (JSON.stringify(project) !== JSON.stringify(initial) && !window.confirm('이 대회의 현재 프로젝트를 가상 예시로 바꿀까요?')) return; setProject({ ...newProject(profileId), inputs: contestExamples[profileId] ?? exampleResearch }); setEvidenceConfirmation(''); setErrors({}); setNotice('가상의 초등 연구 예시를 불러왔습니다.'); }} />}
       {ready && step === 'draft' && project.draft && <>
         <DraftEditor profile={profile} draft={project.draft} kind={kind} sectionId={sectionId} onKind={value => { setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection} />
         <div className="step-actions"><button type="button" className="button light" onClick={() => navigate('evidence')}>실행 기록 입력</button><button type="button" className="button primary" onClick={() => navigate('export')}>점검·출력으로 이동 <span aria-hidden="true">→</span></button></div>
       </>}
-      {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} hasDraft={hasDraft} onChange={(evidence: Evidence) => setProject(current => ({ ...current, evidence }))} onApply={applyEvidence} />}
-      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} pending={changes.inputs || changes.evidence} busy={busy} onDownload={download} />}
+      {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
+        onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
+        onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} />}
+      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} onDownload={download}
+        onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} />}
     </main>
   </>;
 }
