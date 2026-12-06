@@ -168,3 +168,10 @@ th { background: #ecf2ff; color: #2f4a7d; }
   .outline h3 { grid-column: 1 / -1; }
 }
 @media (max-width: 410px) { .top-inner, .workspace { padding-inline: 10px; } .field-grid { gap: 12px 9px; } .target-fields { gap: 6px; } .download-grid { grid-template-columns: 1fr; gap: 7px; } }
+
+/* 엽쌤 공통: 맨 윗줄 설치·QR, 하단 문구 */
+.ys-top { white-space: nowrap; }
+.ys-credit { margin: 8px auto 28px; text-align: center; font-size: 12px; color: var(--muted); }
+.ys-credit a { color: inherit; }
+@media (max-width: 690px) { .ys-wide { display: none; } .ys-top { padding-inline: 9px; } }
+@media (max-width: 420px) { .save-state { font-size: 0; gap: 0; } .brand { font-size: 14px; gap: 6px; white-space: nowrap; } .brand-mark { flex: none; } .project-menu-button { white-space: nowrap; } .top-actions { gap: 5px; } .ys-top, .project-menu-button { padding-inline: 7px; font-size: 12px; } }
