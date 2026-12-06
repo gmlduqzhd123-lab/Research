@@ -231,6 +231,8 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
       <div className="top-inner">
         <button className="brand" onClick={() => navigate('setup')} aria-label="연구대회 작업실 홈"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span><span>연구대회 작업실<small>초등 교원용</small></span></button>
         <div className="top-actions"><span className="save-state" role="status"><span className={saveIssue ? 'save-dot attention' : 'save-dot'} />{saveLabel}</span>
+          <button className="button light ys-top" type="button" data-ys-install>📲 <span className="ys-wide">앱 </span>설치</button>
+          <button className="button light ys-top" type="button" data-qr aria-label="QR 코드로 접속">📱 QR</button>
           <div className="menu-container"><button className="button light project-menu-button" disabled={!ready} type="button" aria-expanded={projectMenu} onClick={() => { setProjectMenu(value => !value); setConfirmReset(false); }}>프로젝트 <span aria-hidden="true">⌄</span></button>
             {projectMenu && <div className="project-menu">
               <button type="button" onClick={() => { downloadFile(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' }), '연구 프로젝트 백업.json'); setProjectMenu(false); }}>백업 다운로드</button>
@@ -269,7 +271,12 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
       {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} onDownload={download}
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} />}
     </main>
+    <p className="ys-credit">© 2026 엽쌤. All rights reserved. · <a href="https://gmlduqzhd123-lab.github.io/YScode/">엽쌤의 다른 앱 보기 →</a></p>
   </>;
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {}); });
+}
