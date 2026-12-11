@@ -34,7 +34,7 @@ main, section, article, aside, div { min-width: 0; }
 .button.primary { background: var(--blue); color: white; padding-inline: 18px; }
 .button.primary:hover:not(:disabled) { background: var(--blue-dark); }
 .menu-container { position: relative; }
-.project-menu { position: absolute; right: 0; top: calc(100% + 10px); width: 230px; background: white; border: 1px solid var(--line); border-radius: 12px; padding: 5px; z-index: 5; box-shadow: 0 12px 26px #1832631c; }
+.project-menu { position: absolute; right: 0; top: calc(100% + 10px); width: 270px; max-width: calc(100vw - 24px); max-height: calc(100vh - 100px); overflow: auto; background: white; border: 1px solid var(--line); border-radius: 12px; padding: 5px; z-index: 5; box-shadow: 0 12px 26px #1832631c; }
 .project-menu > button { display: block; background: none; border: 0; padding: 10px; border-radius: 6px; text-align: left; width: 100%; font-size: 13px; }
 .project-menu > button:hover { background: #f1f5ff; }
 .danger-text { color: #97292d; }
@@ -359,3 +359,15 @@ body.has-preview { overflow: hidden; }
 .diff-grid .diff-added { background: #e8f6ec; }
 .diff-grid .muted { color: var(--muted); }
 @media (max-width: 690px) { .diff-grid { grid-template-columns: 1fr; } .version-row { align-items: flex-start; flex-direction: column; } }
+
+/* 대회별 여러 프로젝트 */
+.menu-name { display: grid; gap: 4px; padding: 6px 10px 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.menu-name input { border: 1px solid #d3dcec; border-radius: 7px; padding: 7px 8px; font-size: 13px; color: inherit; font-weight: 500; }
+.menu-projects { display: grid; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.menu-projects button { display: grid; gap: 2px; background: none; border: 0; padding: 8px 10px; border-radius: 6px; text-align: left; font-size: 13px; }
+.menu-projects button:hover { background: #f1f5ff; }
+.menu-projects button[aria-current] { background: #eaf0ff; font-weight: 700; }
+.menu-projects small { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.project-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.contest-project { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.contest-project strong { color: #18263c; }

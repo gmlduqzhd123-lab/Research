@@ -15,6 +15,9 @@ test('주요 화면에 심각한 접근성 위반이 없다', async ({ page }) =
   await check(page, '연구 정보');
   await makeExampleDraft(page);
   await check(page, '초안 편집');
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  await check(page, '프로젝트 메뉴');
+  await page.keyboard.press('Escape');
   await recordEvidence(page);
   await page.getByRole('button', { name: '+ 기록 추가' }).click();
   await page.getByRole('button', { name: '기록 2 삭제' }).click();

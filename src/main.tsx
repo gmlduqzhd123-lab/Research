@@ -5,9 +5,9 @@ import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { PrintPreview } from './PrintPreview';
-import { carryEdits, changedFields, contestExamples, evidenceEntered, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
-import { loadProject, parseBackup } from './storage';
+import { defaultSlot, deleteProject, listProjects, newSlot, parseBackup, projectLimit, saveProject, slotBelongsTo, type SavedProject } from './storage';
 import './styles.css';
 
 const steps = [
@@ -21,7 +21,9 @@ type Step = typeof steps[number]['id'];
 const profilePreference = 'research-studio-active-profile';
 const updateEvent = 'research-studio-update';
 let updateAvailable = false;
-const backupPreference = (id: ProfileId) => `research-studio-backup-${id}`;
+const activeProjectPreference = (id: ProfileId) => `research-studio-active-project-${id}`;
+// The first project of each contest keeps the backup date key earlier versions used.
+const backupPreference = (id: ProfileId, slot: string) => slot === defaultSlot(id) ? `research-studio-backup-${id}` : `research-studio-backup-${slot}`;
 const shortSave: Record<string, string> = { '저장 확인 중': '확인 중', '이 브라우저에 저장': '저장 전', '저장 중…': '저장 중', '저장됨': '저장됨', '백업 필요': '백업 필요' };
 
 function readPreference(key: string) {
@@ -32,12 +34,24 @@ function writePreference(key: string, value: string) {
   try { localStorage.setItem(key, value); } catch { /* Keep the value for this visit. */ }
 }
 
+function readSlot(id: ProfileId) {
+  const saved = readPreference(activeProjectPreference(id));
+  return saved && slotBelongsTo(saved, id) ? saved : defaultSlot(id);
+}
+
 function formatBackup(value: string | null) {
   if (!value) return '없음';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '없음';
   const time = date.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
   return date.toDateString() === new Date().toDateString() ? `오늘 ${time}` : `${date.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })} ${time}`;
+}
+
+/** One line for a contest card: the furthest progress among its projects and how many there are. */
+function contestProgress(list: readonly { project: Project }[]) {
+  const states = list.map(item => projectProgress(item.project)).filter(Boolean);
+  const best = states.includes('초안 있음') ? '초안 있음' : states[0] ?? '';
+  return best && states.length > 1 ? `${best} · 프로젝트 ${states.length}개` : best;
 }
 
 function projectProgress(project: Project) {
@@ -52,22 +66,33 @@ function App() {
     const saved = readPreference(profilePreference);
     return isProfileId(saved) ? saved : defaultProfile.id;
   });
-  return <ProjectApp key={profileId} profileId={profileId} initialPicker={firstVisit && profileId === defaultProfile.id} onProfile={next => {
+  const [slot, setSlot] = useState(() => readSlot(profileId));
+  const [carriedNotice, setCarriedNotice] = useState('');
+  return <ProjectApp key={`${profileId}|${slot}`} profileId={profileId} slot={slot} initialNotice={carriedNotice} initialPicker={firstVisit && profileId === defaultProfile.id} onProfile={next => {
     writePreference(profilePreference, next);
+    setCarriedNotice('');
     setProfile(next);
+    setSlot(readSlot(next));
+  }} onSlot={(next, message) => {
+    writePreference(activeProjectPreference(profileId), next);
+    setCarriedNotice(message);
+    setSlot(next);
   }} />;
 }
 
-function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: ProfileId; initialPicker: boolean; onProfile: (id: ProfileId) => void }) {
+function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, onSlot }: {
+  profileId: ProfileId; slot: string; initialPicker: boolean; initialNotice: string;
+  onProfile: (id: ProfileId) => void; onSlot: (slot: string, message: string) => void;
+}) {
   const [initial] = useState(() => newProject(profileId));
   const profile = getProfile(profileId);
   const labels = documentLabels(profile);
   const [step, setStep] = useState<Step>('setup');
   const [kind, setKind] = useState<Kind>('plan');
   const [sectionId, setSectionId] = useState('');
-  const store = useProjectStore(profileId, initial);
+  const store = useProjectStore(profileId, slot, initial);
   const { project, setProject, ready, saveLabel, saveIssue, externalUpdate, persisted } = store;
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(initialNotice);
   const [evidenceConfirmation, setEvidenceConfirmation] = useState('');
   const [focusTarget, setFocusTarget] = useState('');
   const [errors, setErrors] = useState<Partial<Record<keyof Research, string>>>({});
@@ -79,7 +104,8 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
   const [savedProjects, setSavedProjects] = useState<SavedState>({});
   const { ask, dialog } = useConfirm();
   const [undo, setUndo] = useState<{ kind: Kind; section: Section } | null>(null);
-  const [lastBackup, setLastBackup] = useState(() => readPreference(backupPreference(profileId)));
+  const [lastBackup, setLastBackup] = useState(() => readPreference(backupPreference(profileId, slot)));
+  const [projectList, setProjectList] = useState<SavedProject[]>([]);
   const [reminderClosed, setReminderClosed] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [revisionLater, setRevisionLater] = useState(false);
@@ -102,12 +128,20 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
   useEffect(() => {
     if (!pickerOpen) return;
     let active = true;
-    Promise.all(profiles.map(item => loadProject(item.id)
-      .then(snapshot => [item.id, snapshot ? projectProgress(snapshot.project) : ''] as const)
+    Promise.all(profiles.map(item => listProjects(item.id)
+      .then(list => [item.id, contestProgress(list)] as const)
       .catch(() => [item.id, ''] as const)))
       .then(entries => { if (active) setSavedProjects(Object.fromEntries(entries)); });
     return () => { active = false; };
   }, [pickerOpen]);
+
+  useEffect(() => {
+    // The list is read when the page opens and each time the project menu opens.
+    if (!ready || (projectList.length && !projectMenu)) return;
+    let active = true;
+    listProjects(profileId).then(list => { if (active) setProjectList(list); }).catch(() => {});
+    return () => { active = false; };
+  }, [ready, projectMenu, profileId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!projectMenu) return;
@@ -141,7 +175,10 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
     if (id === 'evidence') return hasDraft && changes.evidence ? 'attention' : hasDraft && evidenceEntered(project.evidence) ? 'done' : null;
     return null;
   };
-  const allEntries = { ...savedProjects, [profileId]: projectProgress(project) };
+  // The open project replaces its stored copy, and projects with nothing written are left out.
+  const projects = [...projectList.filter(item => item.slot !== slot && projectProgress(item.project)), { slot, project, savedAt: undefined }]
+    .sort((a, b) => a.slot === defaultSlot(profileId) ? -1 : b.slot === defaultSlot(profileId) ? 1 : 0);
+  const allEntries = { ...savedProjects, [profileId]: contestProgress(projects) };
   const allFindings = scanProject(project.inputs, project.evidence, project.draft, labels);
   // Only caution-level findings can be marked as not identifying; certain ones always stay.
   const findings = allFindings.filter(item => item.level === 'high' || !project.ignoredFindings.includes(findingKey(item)));
@@ -182,9 +219,9 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
   }
 
   function downloadBackup() {
-    downloadFile(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' }), `${profile.title} 연구 프로젝트 백업.json`);
+    downloadFile(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' }), `${profile.title} ${projects.length > 1 ? `${projectName(project)} ` : ''}연구 프로젝트 백업.json`.replace(/[\\/:*?"<>|]/g, ' '));
     const now = new Date().toISOString();
-    writePreference(backupPreference(profileId), now);
+    writePreference(backupPreference(profileId, slot), now);
     setLastBackup(now);
   }
 
@@ -324,9 +361,50 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
     setNotice('가상의 초등 연구 예시를 불러왔습니다.');
   }
 
+  async function switchProject(next: string) {
+    setProjectMenu(false);
+    if (next === slot) return;
+    await store.flush();
+    const target = projects.find(item => item.slot === next);
+    onSlot(next, target ? `‘${projectName(target.project)}’ 프로젝트를 열었습니다.` : '');
+  }
+
+  async function createProject() {
+    setProjectMenu(false);
+    await store.flush();
+    onSlot(newSlot(profileId, newId()), `${profile.title}에 새 프로젝트를 만들었습니다. 이전 프로젝트는 프로젝트 메뉴에서 다시 열 수 있습니다.`);
+  }
+
+  async function duplicateProject() {
+    setProjectMenu(false);
+    const target = newSlot(profileId, newId());
+    const name = `${projectName(project)} 복사본`.slice(0, 80);
+    try {
+      await store.flush();
+      await saveProject({ ...project, name }, 0, target);
+      onSlot(target, `프로젝트를 복제해 열었습니다(‘${name}’). 원본은 프로젝트 메뉴에서 다시 열 수 있습니다.`);
+    } catch {
+      setNotice('프로젝트를 복제하지 못했습니다. 브라우저 저장소를 확인하거나 백업을 내려받아 주세요.');
+    }
+  }
+
   async function resetProject() {
     setProjectMenu(false);
-    if (!await ask({ title: '이 대회의 프로젝트를 삭제할까요?', message: `이 브라우저에 저장된 ${profile.title} 작업이 지워집니다. 다른 대회의 작업은 그대로 남습니다.`, confirmLabel: '삭제', danger: true })) return;
+    const others = projects.filter(item => item.slot !== slot);
+    if (!await ask({ title: '이 프로젝트를 삭제할까요?', message: `이 브라우저에 저장된 ‘${projectName(project)}’ 작업이 지워집니다. ${others.length ? '같은 대회의 다른 프로젝트와 ' : ''}다른 대회의 작업은 그대로 남습니다.`, confirmLabel: '삭제', danger: true })) return;
+    if (slot !== defaultSlot(profileId) || others.length) {
+      // Removing the record and opening another project; the first project's key simply reads as empty later.
+      store.stop();
+      try {
+        await store.flush();
+        await deleteProject(slot);
+      } catch {
+        setNotice('프로젝트를 삭제하지 못했습니다. 새로고침한 뒤 다시 시도해 주세요.');
+        return;
+      }
+      onSlot(others[0]?.slot ?? defaultSlot(profileId), '프로젝트를 삭제했습니다.');
+      return;
+    }
     setProject(newProject(profileId));
     setEvidenceConfirmation('');
     setErrors({});
@@ -391,6 +469,16 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
           <div className="menu-container"><button className="button light project-menu-button" disabled={!ready} type="button" aria-expanded={projectMenu} aria-controls="project-menu" onClick={() => setProjectMenu(value => !value)}>프로젝트 <span aria-hidden="true">⌄</span></button>
             {projectMenu && <div className="project-menu" id="project-menu">
               <p className="menu-meta">{profile.title}<br />마지막 백업: {formatBackup(lastBackup)}<br />저장 공간: {persisted ? '브라우저가 유지함' : '브라우저가 정리할 수 있음'}</p>
+              <label className="menu-name">프로젝트 이름<input value={project.name} maxLength={80} placeholder={projectName({ ...project, name: '' })} onChange={event => setProject(current => ({ ...current, name: event.target.value }))} /></label>
+              <div className="menu-projects" role="group" aria-label={`${profile.title} 프로젝트`}>
+                {projects.map(item => <button type="button" key={item.slot} aria-current={item.slot === slot || undefined} onClick={() => switchProject(item.slot)}>
+                  <span>{projectName(item.project)}{item.slot === slot && <span className="sr-only"> (지금 연 프로젝트)</span>}</span>
+                  <small>{projectProgress(item.project) || '작성 전'}{item.savedAt ? ` · ${formatBackup(item.savedAt)} 저장` : ''}</small>
+                </button>)}
+              </div>
+              <button type="button" disabled={projects.length >= projectLimit} onClick={createProject}>+ 새 프로젝트</button>
+              <button type="button" disabled={projects.length >= projectLimit} onClick={duplicateProject}>지금 프로젝트 복제</button>
+              <hr />
               <button type="button" onClick={() => { downloadBackup(); setProjectMenu(false); }}>백업 다운로드</button>
               <button type="button" onClick={() => inputFile.current?.click()}>백업 불러오기</button>
               <button type="button" className="danger-text" onClick={resetProject}>프로젝트 삭제</button>
@@ -401,7 +489,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
       </div>
     </header>
     <main className="workspace">
-      <ContestBar profile={profile} pickerOpen={pickerOpen} disabled={!ready || !!busy} saved={allEntries} saveStatus={saveStatus('bar-save')}
+      <ContestBar profile={profile} projectLabel={projects.length > 1 ? <>프로젝트 <strong>{projectName(project)}</strong> · {projects.length}개 중 하나</> : undefined} pickerOpen={pickerOpen} disabled={!ready || !!busy} saved={allEntries} saveStatus={saveStatus('bar-save')}
         onTogglePicker={() => setPickerOpen(value => !value)} onSelect={selectProfile} />
       <nav className="steps" aria-label="작성 단계">{steps.map((item, i) => {
         const locked = !canOpen(item.id);

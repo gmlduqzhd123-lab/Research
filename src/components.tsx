@@ -49,8 +49,9 @@ function ProfileRules({ profile }: { profile: ContestProfile }) {
 
 export type SavedState = Partial<Record<ProfileId, string>>;
 
-export function ContestBar({ profile, pickerOpen, disabled, saved, saveStatus, onTogglePicker, onSelect }: {
+export function ContestBar({ profile, projectLabel, pickerOpen, disabled, saved, saveStatus, onTogglePicker, onSelect }: {
   profile: ContestProfile;
+  projectLabel?: ReactNode;
   pickerOpen: boolean;
   disabled: boolean;
   saved: SavedState;
@@ -72,6 +73,7 @@ export function ContestBar({ profile, pickerOpen, disabled, saved, saveStatus, o
       </div>
     </div>
     <p className="contest-edition">{profile.edition} · {profile.track}</p>
+    {projectLabel && <p className="contest-project">{projectLabel}</p>}
     {pickerOpen && <div id="contest-picker" className="contest-picker">
       <p>참가할 대회를 고르세요. 대회마다 작업이 이 브라우저에 따로 저장되므로, 다른 대회로 바꿔도 지금 작업은 남아 있습니다.</p>
       <div className="contest-grid">{profiles.map(item => {

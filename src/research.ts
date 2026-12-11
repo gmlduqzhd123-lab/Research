@@ -44,6 +44,8 @@ export type Project = {
   history: DraftVersion[];
   /** Caution-level identity findings the teacher marked as not identifying, as `type|match`. */
   ignoredFindings: string[];
+  /** The teacher's own name for the project; empty means one is made from the inputs. */
+  name: string;
 };
 export const historyLimit = 10;
 export const metricLimit = 5;
@@ -55,7 +57,7 @@ export const blankLesson: Lesson = { id: 'lesson', date: '', activity: '', obser
 export const blankEvidence: Evidence = { lessons: [], metrics: [] };
 export const newId = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export const newProject = (profileId: ProfileId): Project => ({
-  version: 2, profileId, profileRevision: getProfile(profileId).revision, inputs: blankResearch, evidence: blankEvidence, draft: null, history: [], ignoredFindings: [],
+  version: 2, profileId, profileRevision: getProfile(profileId).revision, inputs: blankResearch, evidence: blankEvidence, draft: null, history: [], ignoredFindings: [], name: '',
 });
 export const lessonStatusLabels: Record<LessonStatus, string> = { done: '계획대로 실행', changed: '바꿔서 실행', skipped: '실행하지 못함' };
 export const blankProject = newProject(profile.id);
@@ -506,4 +508,11 @@ export function pageEstimate(profile: Pick<ContestProfile, 'pageLimit'>, draft: 
   if (!limit) return null;
   const sections = draft[limit.kind].filter(section => limit.appendix || section.id !== 'appendix');
   return { ...limit, estimate: estimatePages(sections) };
+}
+
+/** What the project list calls a project. */
+export function projectName(project: Pick<Project, 'name' | 'inputs'>) {
+  if (tidy(project.name)) return tidy(project.name);
+  if (tidy(project.inputs.title)) return tidy(project.inputs.title);
+  return tidy(project.inputs.subject) ? `${project.inputs.grade ? `${project.inputs.grade}학년 ` : ''}${tidy(project.inputs.subject)} 연구` : '새 프로젝트';
 }

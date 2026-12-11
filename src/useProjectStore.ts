@@ -9,7 +9,7 @@ export type SaveIssue = '' | 'unavailable' | 'conflict' | 'failed';
  * Loads one contest's project from IndexedDB, saves every change in order, and tells other tabs
  * about each save so a stale tab can reload instead of silently diverging.
  */
-export function useProjectStore(profileId: ProfileId, initial: Project) {
+export function useProjectStore(profileId: ProfileId, slot: string, initial: Project) {
   const [project, setProject] = useState<Project>(initial);
   const [ready, setReady] = useState(false);
   const [saveLabel, setSaveLabel] = useState('저장 확인 중');
@@ -26,7 +26,7 @@ export function useProjectStore(profileId: ProfileId, initial: Project) {
 
   useEffect(() => {
     let active = true;
-    loadProject(profileId).then(snapshot => {
+    loadProject(profileId, slot).then(snapshot => {
       if (!active) return;
       if (snapshot) {
         revision.current = snapshot.revision;
@@ -43,7 +43,7 @@ export function useProjectStore(profileId: ProfileId, initial: Project) {
     }).finally(() => { if (active) setReady(true); });
     storagePersisted().then(value => { if (active) setPersisted(value); });
     return () => { active = false; };
-  }, [profileId]);
+  }, [profileId, slot]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -51,10 +51,10 @@ export function useProjectStore(profileId: ProfileId, initial: Project) {
     channel.current = current;
     current.onmessage = (event: MessageEvent<ProjectSaved>) => {
       const message = event.data;
-      if (message?.type === 'saved' && message.profileId === profileId && message.revision > revision.current) setExternalUpdate(true);
+      if (message?.type === 'saved' && message.profileId === profileId && message.slot === slot && message.revision > revision.current) setExternalUpdate(true);
     };
     return () => { current.close(); channel.current = null; };
-  }, [profileId]);
+  }, [profileId, slot]);
 
   useEffect(() => {
     if (!ready || project === loaded.current || blocked.current) return;
@@ -63,11 +63,11 @@ export function useProjectStore(profileId: ProfileId, initial: Project) {
     queue.current = queue.current.then(async () => {
       if (blocked.current) return;
       try {
-        revision.current = await saveProject(project, revision.current);
+        revision.current = await saveProject(project, revision.current, slot);
         loaded.current = project;
         if (latestQueued.current === project) setSaveLabel('저장됨');
         setSaveIssue('');
-        channel.current?.postMessage({ type: 'saved', profileId, revision: revision.current } satisfies ProjectSaved);
+        channel.current?.postMessage({ type: 'saved', profileId, slot, revision: revision.current } satisfies ProjectSaved);
         if (!persistenceAsked.current) {
           persistenceAsked.current = true;
           const granted = await requestPersistentStorage();
@@ -81,11 +81,11 @@ export function useProjectStore(profileId: ProfileId, initial: Project) {
         if (error instanceof StorageConflict) setExternalUpdate(true);
       }
     });
-  }, [project, ready, profileId]);
+  }, [project, ready, profileId, slot]);
 
   /** Replaces this tab's copy with the latest saved project, e.g. after another tab saved. */
   async function reloadSaved() {
-    const snapshot = await loadProject(profileId);
+    const snapshot = await loadProject(profileId, slot);
     revision.current = snapshot?.revision ?? 0;
     const next = snapshot?.project ?? initial;
     loaded.current = next;
@@ -101,5 +101,11 @@ export function useProjectStore(profileId: ProfileId, initial: Project) {
   /** True while this tab holds edits the browser storage does not have yet. */
   const hasUnsaved = () => project !== loaded.current;
 
-  return { project, setProject, ready, saveLabel, saveIssue, externalUpdate, persisted, reloadSaved, hasUnsaved };
+  /** Waits for queued saves, e.g. before switching to another project. */
+  const flush = () => queue.current;
+
+  /** Stops saving this project, e.g. right before its record is deleted. */
+  const stop = () => { blocked.current = true; };
+
+  return { project, setProject, ready, saveLabel, saveIssue, externalUpdate, persisted, reloadSaved, hasUnsaved, flush, stop };
 }

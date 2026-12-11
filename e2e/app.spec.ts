@@ -250,3 +250,44 @@ test('버전 기록에서 바뀐 문단을 나란히 비교한다', async ({ pag
   await page.locator('.version-list').getByRole('button', { name: '비교 닫기' }).click();
   await expect(compare).toHaveCount(0);
 });
+
+test('한 대회에서 프로젝트를 여러 개 만들고, 이름을 바꾸고, 복제하고, 지운다', async ({ page }) => {
+  const menu = () => page.getByRole('button', { name: /^프로젝트/ }).click();
+  const list = page.getByRole('group', { name: '전국교육자료전 프로젝트' });
+  await startContest(page, '전국교육자료전');
+  await makeExampleDraft(page);
+  await menu();
+  await page.getByLabel('프로젝트 이름').fill('분수 자료');
+  await page.getByRole('button', { name: '+ 새 프로젝트' }).click();
+  await expect(page.getByText('새 프로젝트를 만들었습니다')).toBeVisible();
+  await expect(page.getByLabel('교과·영역')).toHaveValue('');
+  await page.getByLabel('교과·영역').fill('사회');
+  await expect(page.locator('.contest-project')).toContainText('2개 중 하나');
+  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+
+  await page.reload();
+  await expect(page.getByLabel('교과·영역')).toHaveValue('사회');
+  await menu();
+  await expect(list.getByRole('button')).toHaveCount(2);
+  await list.getByRole('button', { name: /분수 자료/ }).click();
+  await expect(page.getByText('‘분수 자료’ 프로젝트를 열었습니다.')).toBeVisible();
+  await expect(page.locator('#document-content')).toBeVisible();
+
+  await menu();
+  await page.getByRole('button', { name: '지금 프로젝트 복제' }).click();
+  await expect(page.locator('.contest-project')).toContainText('분수 자료 복사본');
+  await expect(page.locator('.contest-project')).toContainText('3개 중 하나');
+  await expect(page.locator('#document-content')).toBeVisible();
+
+  await menu();
+  await page.getByRole('button', { name: '프로젝트 삭제' }).click();
+  await page.locator('dialog').getByRole('button', { name: '삭제' }).click();
+  await expect(page.getByText('프로젝트를 삭제했습니다.')).toBeVisible();
+  await menu();
+  await expect(list.getByRole('button')).toHaveCount(2);
+  await expect(list).not.toContainText('복사본');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: '대회 변경' }).click();
+  await expect(page.locator('.contest-card', { hasText: '전국교육자료전' })).toContainText('프로젝트 2개');
+});
