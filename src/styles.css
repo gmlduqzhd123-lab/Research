@@ -297,3 +297,40 @@ th { background: #ecf2ff; color: #2f4a7d; }
 .source-kind.reference { color: #5b4a9a; background: #ece8fb; }
 .source-note { display: block; margin-top: 6px; color: #4b608a; line-height: 1.5; }
 .revision-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+
+/* 인쇄·PDF 미리보기 */
+.preview-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 12px; font-size: 13px; font-weight: 700; }
+.preview-row > span { margin-right: auto; }
+.preview-row small { margin-left: 6px; font-weight: 500; color: var(--muted); }
+body.has-preview { overflow: hidden; }
+.print-preview { position: fixed; inset: 0; z-index: 50; overflow: auto; background: #dfe5ef; padding: 0 16px 40px; }
+.print-toolbar { position: sticky; top: 0; z-index: 1; max-width: 794px; margin: 0 auto 18px; padding: 14px 0; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-start; background: #dfe5ef; }
+.print-toolbar h2 { font-size: 18px; letter-spacing: -.04em; }
+.print-toolbar h2:focus { outline: none; }
+.print-toolbar p { margin-top: 4px; max-width: 520px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+.print-toolbar .print-stale { color: #8a4b00; font-weight: 700; }
+.print-actions { display: flex; gap: 8px; }
+.paper { max-width: 794px; margin: 0 auto; background: #fff; color: #111; padding: 72px 76px; box-shadow: 0 6px 24px #1832632e; font-family: 'Batang', 'AppleMyungjo', 'Noto Serif KR', serif; font-size: 15px; line-height: 1.75; }
+.paper-header { text-align: center; padding-bottom: 22px; margin-bottom: 26px; border-bottom: 2px solid #111; }
+.paper-kind { font-size: 14px; letter-spacing: .08em; }
+.paper h1 { margin: 10px 0 8px; font-size: 24px; line-height: 1.45; }
+.paper-meta, .paper-notice { font-size: 13px; color: #444; }
+.paper-section { margin-top: 24px; }
+.paper-section h2 { font-size: 17px; margin-bottom: 8px; break-after: avoid; }
+.paper-section p { text-indent: 1em; margin-top: 6px; word-break: keep-all; overflow-wrap: anywhere; }
+.paper table { width: 100%; min-width: 0; table-layout: fixed; margin-top: 12px; border-collapse: collapse; font-size: 13px; line-height: 1.5; break-inside: auto; }
+.paper caption { text-align: left; font-weight: 700; margin-bottom: 4px; color: #111; }
+.paper th, .paper td { border: 1px solid #555; padding: 5px 7px; vertical-align: top; text-align: left; overflow-wrap: anywhere; word-break: keep-all; }
+.paper th { background: #eef0f4; color: #111; }
+.paper tr { break-inside: avoid; }
+@media (max-width: 720px) {
+  .paper { padding: 32px 22px; font-size: 14px; }
+}
+@media print {
+  @page { size: A4; margin: 20mm 18mm; }
+  body.has-preview > *:not(.print-preview) { display: none !important; }
+  body.has-preview { overflow: visible; background: #fff; }
+  .print-preview { position: static; overflow: visible; padding: 0; background: #fff; }
+  .print-toolbar { display: none; }
+  .paper { max-width: none; margin: 0; padding: 0; box-shadow: none; }
+}

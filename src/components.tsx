@@ -374,7 +374,7 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, onH
   </section>;
 }
 
-export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, onDownload, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
+export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, onDownload, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
   profile: ContestProfile;
   draft: Draft;
   findings: Finding[];
@@ -383,6 +383,7 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
   busy: Kind | null;
   lastBackup: string;
   onDownload: (kind: Kind) => void;
+  onPreview: (kind: Kind) => void;
   onBackup: () => void;
   onSetup: () => void;
   onEvidence: (target: 'practice' | 'method' | 'apply') => void;
@@ -415,6 +416,7 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
           </button>
         </div>;
       })}</div>
+      <div className="preview-row"><span>인쇄·PDF <small>화면에서 확인하고 PDF로 저장합니다.</small></span>{(['plan', 'report'] as const).map(kind => <button key={kind} type="button" className="text-button" onClick={() => onPreview(kind)}>{labels[kind]} 미리보기</button>)}</div>
       {changes.inputs && <button type="button" className="button light export-action" onClick={onSetup}>기본 정보 반영하러 가기</button>}
       {!changes.inputs && changes.evidence && <button type="button" className="button light export-action" onClick={() => onEvidence('apply')}>실행 기록 반영하러 가기</button>}
       <div className="backup-row"><span>작업 백업(JSON) · 마지막 백업 {lastBackup}</span><button type="button" className="text-button" onClick={onBackup}>백업 내려받기</button></div>

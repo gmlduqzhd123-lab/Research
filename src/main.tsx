@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ContestBar, DraftEditor, EvidenceForm, ExportPanel, ResearchForm, SetupGuide, useConfirm, VersionPanel, type SavedState } from './components';
 import { scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
+import { PrintPreview } from './PrintPreview';
 import { carryEdits, changedFields, contestExamples, evidenceEntered, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { loadProject, parseBackup } from './storage';
@@ -71,6 +72,8 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
   const [focusTarget, setFocusTarget] = useState('');
   const [errors, setErrors] = useState<Partial<Record<keyof Research, string>>>({});
   const [busy, setBusy] = useState<Kind | null>(null);
+  const [preview, setPreview] = useState<Kind | null>(null);
+  const closePreview = useCallback(() => setPreview(null), []);
   const [projectMenu, setProjectMenu] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(initialPicker);
   const [savedProjects, setSavedProjects] = useState<SavedState>({});
@@ -434,9 +437,11 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
       {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} planned={project.draft ? plannedLessons(project.draft.plan) : []} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
         onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} />}
-      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} onFinding={openFinding} onDownload={download} onBackup={downloadBackup}
+      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} onFinding={openFinding} onDownload={download} onPreview={setPreview} onBackup={downloadBackup}
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} />}
     </main>
+    {preview && project.draft && <PrintPreview profile={profile} draft={project.draft} kind={preview} onClose={closePreview}
+      stale={exportBlocker(preview, changes) === 'inputs' ? '연구 정보를 바꾼 뒤 초안에 반영하지 않았습니다. 지금 보이는 문서는 반영 전 내용입니다.' : exportBlocker(preview, changes) === 'evidence' ? '실행 기록을 보고서에 반영하지 않았습니다. 지금 보이는 문서는 반영 전 내용입니다.' : ''} />}
     {dialog}
     <p className="ys-credit">© 2026 엽쌤. All rights reserved. · <a href="https://gmlduqzhd123-lab.github.io/YScode/">엽쌤의 다른 앱 보기 →</a></p>
   </>;

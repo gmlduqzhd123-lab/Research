@@ -88,6 +88,9 @@ test.describe('휴대폰 화면', () => {
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, String(step)).toBeLessThanOrEqual(0);
     }
+    await page.locator('.preview-row button').last().click();
+    const previewOverflow = await page.locator('.print-preview').evaluate(node => node.scrollWidth - node.clientWidth);
+    expect(previewOverflow, '미리보기').toBeLessThanOrEqual(0);
   });
 });
 
@@ -159,4 +162,26 @@ test('버전 1 백업도 불러와 기록을 이어 쓴다', async ({ page }) =>
   await goToStep(page, /실행·근거/);
   await expect(page.locator('#lesson-0-activity')).toHaveValue('예전 기록 활동');
   await expect(page.locator('#metric-0-label')).toHaveValue('예전 점수');
+});
+
+test('문서를 미리 보고 인쇄 화면에는 본문만 남긴다', async ({ page }) => {
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /점검·출력/);
+  await page.getByRole('button', { name: /보고서 미리보기$/ }).click();
+  const preview = page.getByRole('dialog', { name: /보고서 미리보기/ });
+  await expect(preview).toBeVisible();
+  await expect(preview.locator('.paper h1')).not.toBeEmpty();
+  await expect(preview.locator('.paper-section h2').first()).toHaveText(/^1\. /);
+  await expect(page).toHaveTitle(/보고서$/);
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.top-bar')).toBeHidden();
+  await expect(page.locator('.print-toolbar')).toBeHidden();
+  await expect(preview.locator('.paper')).toBeVisible();
+  const pdf = await page.pdf({ format: 'A4' });
+  expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+  await page.emulateMedia({ media: 'screen' });
+  await page.keyboard.press('Escape');
+  await expect(preview).toHaveCount(0);
+  await expect(page).not.toHaveTitle(/보고서$/);
 });
