@@ -2,7 +2,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+// Build first with `npm run build:portable`, which keeps the exporter in the main bundle.
+const dist = fileURLToPath(new URL('../dist-portable/', import.meta.url));
 const target = process.argv[2];
 if (!target) throw new Error('Specify the destination HTML file.');
 let html = await readFile(resolve(dist, 'index.html'), 'utf8');

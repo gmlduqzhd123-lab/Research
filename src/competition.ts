@@ -1,5 +1,7 @@
 export const profile = {
   id: 'elementary-jeonnam-2026-draft-v1',
+  revision: '2026-12-07',
+  revisionNote: '앱에 처음 기록한 기준',
   title: '수업혁신사례연구대회',
   shortTitle: '수업혁신사례연구대회',
   track: '초등 부문',
@@ -12,11 +14,11 @@ export const profile = {
     { label: '계획서·보고서 제출 서식', detail: '표지·목차·분량·파일 형식·부속 서류' },
   ],
   sources: [
-    { title: '교육부 「연구대회 관리에 관한 훈령」 제13조', detail: '연구대회 공통 규정 · 제566호, 2026. 6. 25. 시행', url: 'https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000281146&chrClsCd=010201' },
-    { title: '교육부 훈령 제516호 제13조', detail: '2026. 6. 25. 개정 전 조문 · 심사기준 4개 동일', url: 'https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000256972&chrClsCd=010201' },
-    { title: '전남교육청 2025학년도 도대회 운영계획', detail: '전년도 공고 · 연도 확인용', url: 'https://www.jne.go.kr/sse/na/ntt/selectNttInfo.do?mi=781&nttSn=5140219' },
-    { title: '전남 유초등교육과 초등교육과정팀 업무 안내', detail: '수업혁신사례연구대회 담당 · 061-260-0376', url: 'https://www.jne.go.kr/main/jo/jobshare/selectJobShareView.do?deptCd=M&mi=261' },
-    { title: '에듀넷 입상작 작성 구조', detail: '보고서 작성 사례', url: 'https://www.edunet.net/rsrchCnfrncRprt/view/120/89724' },
+    { title: '교육부 「연구대회 관리에 관한 훈령」 제13조', detail: '연구대회 공통 규정 · 제566호, 2026. 6. 25. 시행', url: 'https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000281146&chrClsCd=010201', recorded: '2026-12-06' },
+    { title: '교육부 훈령 제516호 제13조', detail: '2026. 6. 25. 개정 전 조문 · 심사기준 4개 동일', url: 'https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000256972&chrClsCd=010201', recorded: '2026-12-06' },
+    { title: '전남교육청 2025학년도 도대회 운영계획', detail: '전년도 공고 · 연도 확인용', url: 'https://www.jne.go.kr/sse/na/ntt/selectNttInfo.do?mi=781&nttSn=5140219', recorded: '2026-12-06' },
+    { title: '전남 유초등교육과 초등교육과정팀 업무 안내', detail: '수업혁신사례연구대회 담당 · 061-260-0376', url: 'https://www.jne.go.kr/main/jo/jobshare/selectJobShareView.do?deptCd=M&mi=261', recorded: '2026-12-06' },
+    { title: '에듀넷 입상작 작성 구조', detail: '보고서 작성 사례', url: 'https://www.edunet.net/rsrchCnfrncRprt/view/120/89724', recorded: '2026-12-06', type: 'reference' },
   ],
 } as const;
 
@@ -33,10 +35,14 @@ export const commonReview = {
 
 type Item = { label: string; detail: string };
 type Criterion = { id: string; title: string; points?: number; plan: string; report: string; reportSection?: string };
-type Source = { title: string; detail: string; url: string };
+/** `recorded` is the day the source entered this app, not a claim about when the original was last checked. */
+type Source = { title: string; detail: string; url: string; recorded: string; type?: 'official' | 'reference' };
 type Chapters = readonly [string, string, string, string, string, string];
 export type ContestProfile = {
   id: string;
+  /** Bump when rules, chapters or rubric change so saved projects can offer the update. */
+  revision: string;
+  revisionNote: string;
   title: string;
   shortTitle: string;
   track: string;
@@ -74,7 +80,7 @@ const criterion = (id: string, title: string, points: number, plan: string, repo
 
 const nationalProfiles = [
   {
-    id: 'digital-national-20-2026', title: '디지털교육연구대회', shortTitle: '디지털교육연구대회', track: '디지털 교수·학습분과 · 초등',
+    id: 'digital-national-20-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '디지털교육연구대회', shortTitle: '디지털교육연구대회', track: '디지털 교수·학습분과 · 초등',
     edition: '2026년 제20회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
     layout: 'digital',
     requirements: [
@@ -84,9 +90,9 @@ const nationalProfiles = [
       { label: '서류·발표', detail: '발표심사 대상작 최종 등급·순위 결정은 서류 60%, 발표 40%. 분량·블라인드·인쇄색·지정 글꼴 위반은 각 1점 감점.' },
     ],
     sources: [
-      { title: '제20회 전국대회 요강 및 서식 3-1 원본', detail: '2026. 3. · III-1 라, 바 및 서식 3-1', url: file('44d9a1e87281ac99d87f381db6a4ae80') },
-      { title: '경상북도교육청 공식 배포 페이지', detail: '전국대회 요강 첨부 게시처', url: gbe },
-      { title: '에듀넷 S.L.O.W. 입상 사례', detail: '설계 PDF 14쪽, 활동·평가 18쪽, 검증 28쪽 · 이전 회차 작성 참고', url: 'https://www.edunet.net/rsrchCnfrncRprt/view/120/88774' },
+      { title: '제20회 전국대회 요강 및 서식 3-1 원본', detail: '2026. 3. · III-1 라, 바 및 서식 3-1', url: file('44d9a1e87281ac99d87f381db6a4ae80'), recorded: '2026-12-06' },
+      { title: '경상북도교육청 공식 배포 페이지', detail: '전국대회 요강 첨부 게시처', url: gbe, recorded: '2026-12-06' },
+      { title: '에듀넷 S.L.O.W. 입상 사례', detail: '설계 PDF 14쪽, 활동·평가 18쪽, 검증 28쪽 · 이전 회차 작성 참고', url: 'https://www.edunet.net/rsrchCnfrncRprt/view/120/88774', recorded: '2026-12-06', type: 'reference' },
     ],
     review: {
       title: '디지털 교수·학습분과 심사기준 · 100점', citation: '제20회 전국 요강 III-1 라·바, 서식 3-1',
@@ -110,7 +116,7 @@ const nationalProfiles = [
     },
   },
   {
-    id: 'materials-national-57-2026', title: '전국교육자료전', shortTitle: '전국교육자료전', track: '교육자료 제작 · 초등',
+    id: 'materials-national-57-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '전국교육자료전', shortTitle: '전국교육자료전', track: '교육자료 제작 · 초등',
     edition: '2026년도 제57회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
     layout: 'kfta',
     requirements: [
@@ -119,9 +125,9 @@ const nationalProfiles = [
       { label: '전국 출품', detail: '시·도 1등급 작품. 설명서 8부, 요약서와 게시용지 각 1, 실물 1점, HWP 또는 PDF. 겉표지에만 출품자 인적사항 기재.' },
     ],
     sources: [
-      { title: '한국교총 제57회 공식 안내', detail: '출품방법·심사기준 및 절차·유의사항', url: kfta('21346') },
-      { title: '제57회 추진요강 PDF', detail: '6 심사기준, 7 작성방법, 양식 7·8', url: kftaFile('270003395147', '270003395146') },
-      { title: '한국교총 교육자료요약서 원본', detail: '양식 8 · A4 단면 1쪽', url: kftaFile('270003394815', '270003394813') },
+      { title: '한국교총 제57회 공식 안내', detail: '출품방법·심사기준 및 절차·유의사항', url: kfta('21346'), recorded: '2026-12-06' },
+      { title: '제57회 추진요강 PDF', detail: '6 심사기준, 7 작성방법, 양식 7·8', url: kftaFile('270003395147', '270003395146'), recorded: '2026-12-06' },
+      { title: '한국교총 교육자료요약서 원본', detail: '양식 8 · A4 단면 1쪽', url: kftaFile('270003394815', '270003394813'), recorded: '2026-12-06' },
     ],
     review: {
       title: '전국교육자료전 심사기준 · 100점', citation: '한국교총 제57회 추진요강 6·7, 양식 7·8',
@@ -144,7 +150,7 @@ const nationalProfiles = [
     },
   },
   {
-    id: 'character-national-2026', title: '인성교육실천사례연구발표대회', shortTitle: '인성교육실천사례대회', track: '교원 부문 · 초등',
+    id: 'character-national-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '인성교육실천사례연구발표대회', shortTitle: '인성교육실천사례대회', track: '교원 부문 · 초등',
     edition: '2026학년도 · 전국 본선 준비', status: '2026 본선 운영 안내 일부 확인',
     submissionStatus: '검토용 · 2026 전국 본선 공문·심사표·서식 확인 필요',
     pending: [
@@ -164,9 +170,9 @@ const nationalProfiles = [
       '표지·요약서·본문·부록의 작성자 이름, 학교명, 지역명 블라인드 확인',
     ],
     sources: [
-      { title: '경상북도교육청 2026 도대회 운영계획', detail: 'Ⅳ 세부 추진 계획 중 전국대회 안내 · Ⅶ 별지는 경북 도대회 서식', url: file('9da918bc9dc0d7d2c1cbf2285e891aa1') },
-      { title: '한국청소년정책연구원 공지사항', detail: '2026 본선 공문·심사표·서식 공개 여부 확인 경로', url: 'https://www.nypi.re.kr/board?menuKey=D7eWzSzI7U&bbsId=BOARD00015' },
-      { title: '한국청소년정책연구원 2025년 운영계획 자료', detail: '전년도 본선 참고 · PDF 139쪽', url: 'https://www.nypi.re.kr/repository/bitstream/2022.oak/6418/2/25-%EC%84%B8%EB%AF%B8%EB%82%9801.pdf#page=139' },
+      { title: '경상북도교육청 2026 도대회 운영계획', detail: 'Ⅳ 세부 추진 계획 중 전국대회 안내 · Ⅶ 별지는 경북 도대회 서식', url: file('9da918bc9dc0d7d2c1cbf2285e891aa1'), recorded: '2026-12-06' },
+      { title: '한국청소년정책연구원 공지사항', detail: '2026 본선 공문·심사표·서식 공개 여부 확인 경로', url: 'https://www.nypi.re.kr/board?menuKey=D7eWzSzI7U&bbsId=BOARD00015', recorded: '2026-12-06' },
+      { title: '한국청소년정책연구원 2025년 운영계획 자료', detail: '전년도 본선 참고 · PDF 139쪽', url: 'https://www.nypi.re.kr/repository/bitstream/2022.oak/6418/2/25-%EC%84%B8%EB%AF%B8%EB%82%9801.pdf#page=139', recorded: '2026-12-06' },
     ],
     review: commonReview,
     documents: {
@@ -181,7 +187,7 @@ const nationalProfiles = [
     },
   },
   {
-    id: 'field-national-70-2026', title: '전국현장교육연구대회', shortTitle: '전국현장교육연구대회', track: '교과분과 준비 · 초등',
+    id: 'field-national-70-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '전국현장교육연구대회', shortTitle: '전국현장교육연구대회', track: '교과분과 준비 · 초등',
     edition: '2026년도 제70회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
     layout: 'kfta',
     requirements: [
@@ -191,9 +197,9 @@ const nationalProfiles = [
       { label: '발표심사 별도 10점', detail: '현장성 3·진실성 4·일반화 3. 발표 10분, 질의응답 5분.' },
     ],
     sources: [
-      { title: '한국교총 제70회 공식 안내', detail: '전국 일정·시도 계획서 안내·심사기준·제출 조건', url: kfta('21344') },
-      { title: '제70회 추진요강 PDF', detail: '6 심사기준, 7 작성의 주안점, 양식 3·4', url: kftaFile('270003394896', '270003394895') },
-      { title: '한국교총 요약서·겉표지 원본', detail: '양식 3·4 · 원본 서식 다운로드', url: kftaFile('270003394912', '270003394911') },
+      { title: '한국교총 제70회 공식 안내', detail: '전국 일정·시도 계획서 안내·심사기준·제출 조건', url: kfta('21344'), recorded: '2026-12-06' },
+      { title: '제70회 추진요강 PDF', detail: '6 심사기준, 7 작성의 주안점, 양식 3·4', url: kftaFile('270003394896', '270003394895'), recorded: '2026-12-06' },
+      { title: '한국교총 요약서·겉표지 원본', detail: '양식 3·4 · 원본 서식 다운로드', url: kftaFile('270003394912', '270003394911'), recorded: '2026-12-06' },
     ],
     review: {
       title: '전국현장교육연구대회 본심사 · 100점', citation: '한국교총 제70회 추진요강 6·7, 양식 3·4',
