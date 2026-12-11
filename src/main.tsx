@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConfirmDialog, ContestBar, DraftEditor, EvidenceForm, ExportPanel, ResearchForm, SetupGuide, type ConfirmRequest, type SavedState } from './components';
+import { ContestBar, DraftEditor, EvidenceForm, ExportPanel, ResearchForm, SetupGuide, useConfirm, type SavedState } from './components';
+import { scanProject, type Finding } from './privacy';
+import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile, makeHwpx } from './hwpx';
 import { carryEdits, changedFields, contestExamples, evidenceEntered, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
-import { loadProject, parseBackup, saveProject, StorageConflict } from './storage';
+import { loadProject, parseBackup } from './storage';
 import './styles.css';
 
 const steps = [
@@ -55,15 +57,13 @@ function App() {
 
 function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: ProfileId; initialPicker: boolean; onProfile: (id: ProfileId) => void }) {
   const [initial] = useState(() => newProject(profileId));
-  const [project, setProject] = useState<Project>(initial);
   const profile = getProfile(profileId);
   const labels = documentLabels(profile);
   const [step, setStep] = useState<Step>('setup');
   const [kind, setKind] = useState<Kind>('plan');
   const [sectionId, setSectionId] = useState('');
-  const [ready, setReady] = useState(false);
-  const [saveLabel, setSaveLabel] = useState('저장 확인 중');
-  const [saveIssue, setSaveIssue] = useState('');
+  const store = useProjectStore(profileId, initial);
+  const { project, setProject, ready, saveLabel, saveIssue, externalUpdate, persisted } = store;
   const [notice, setNotice] = useState('');
   const [evidenceConfirmation, setEvidenceConfirmation] = useState('');
   const [focusTarget, setFocusTarget] = useState('');
@@ -72,58 +72,19 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
   const [projectMenu, setProjectMenu] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(initialPicker);
   const [savedProjects, setSavedProjects] = useState<SavedState>({});
-  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
-  const confirmResolve = useRef<(ok: boolean) => void>(() => {});
+  const { ask, dialog } = useConfirm();
   const [undo, setUndo] = useState<{ kind: Kind; section: Section } | null>(null);
   const [lastBackup, setLastBackup] = useState(() => readPreference(backupPreference(profileId)));
+  const [reminderClosed, setReminderClosed] = useState(false);
   const inputFile = useRef<HTMLInputElement>(null);
-  const revision = useRef(0);
-  const loaded = useRef<Project>(initial);
-  const latestQueued = useRef<Project>(initial);
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  const storageBlocked = useRef(false);
+  const openedSaved = useRef(false);
 
   useEffect(() => {
-    let active = true;
-    loadProject(profileId).then(snapshot => {
-      if (!active) return;
-      if (snapshot) {
-        revision.current = snapshot.revision;
-        loaded.current = snapshot.project;
-        setProject(snapshot.project);
-        if (snapshot.project.draft) setStep('draft');
-      }
-      setSaveLabel(snapshot ? '저장됨' : '이 브라우저에 저장');
-    }).catch(() => {
-      if (!active) return;
-      storageBlocked.current = true;
-      setSaveLabel('백업 필요');
-      setSaveIssue('브라우저 저장소를 열 수 없습니다. 작성한 내용은 프로젝트 백업으로 보관하세요.');
-    }).finally(() => { if (active) setReady(true); });
-    return () => { active = false; };
-  }, [profileId]);
-
-  useEffect(() => {
-    if (!ready || project === loaded.current || storageBlocked.current) return;
-    latestQueued.current = project;
-    setSaveLabel('저장 중…');
-    queue.current = queue.current.then(async () => {
-      if (storageBlocked.current) return;
-      try {
-        revision.current = await saveProject(project, revision.current);
-        loaded.current = project;
-        if (latestQueued.current === project) setSaveLabel('저장됨');
-        setSaveIssue('');
-      } catch (error) {
-        // Keep the editable copy available for backup after a conflict or quota error.
-        storageBlocked.current = true;
-        setSaveLabel('백업 필요');
-        setSaveIssue(error instanceof StorageConflict
-          ? '다른 탭에서 저장했습니다. 이 탭의 작업은 프로젝트 백업으로 보관할 수 있습니다.'
-          : '브라우저 저장에 실패했습니다. 새로고침 전에 프로젝트 백업을 내려받으세요.');
-      }
-    });
-  }, [project, ready]);
+    // Continue where the teacher left off once the saved project arrives.
+    if (!ready || openedSaved.current) return;
+    openedSaved.current = true;
+    if (project.draft) setStep('draft');
+  }, [ready, project.draft]);
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -168,17 +129,34 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
     return null;
   };
   const allEntries = { ...savedProjects, [profileId]: projectProgress(project) };
+  const findings = scanProject(project.inputs, project.evidence, project.draft, labels);
+  const backupAge = lastBackup ? Date.now() - Date.parse(lastBackup) : Infinity;
+  const showBackupReminder = ready && hasDraft && !reminderClosed && persisted !== true && !(backupAge < 7 * 24 * 60 * 60 * 1000);
+  const issueText: Record<Exclude<SaveIssue, ''>, string> = {
+    unavailable: '브라우저 저장소를 열 수 없습니다. 작성한 내용은 프로젝트 백업으로 보관하세요.',
+    conflict: '다른 탭에서 이 대회의 작업을 먼저 저장해서 이 탭의 저장을 멈췄습니다. 이 탭의 내용이 필요하면 먼저 백업을 내려받으세요.',
+    failed: '브라우저 저장에 실패했습니다. 새로고침 전에 프로젝트 백업을 내려받으세요.',
+  };
 
-  function ask(request: ConfirmRequest) {
-    return new Promise<boolean>(resolve => {
-      confirmResolve.current = resolve;
-      setConfirmRequest(request);
-    });
+  async function reloadFromOtherTab() {
+    if (store.hasUnsaved() && !await ask({ title: '다른 탭의 최신 내용을 불러올까요?', message: '이 탭에서 저장되지 않은 내용은 사라집니다. 필요하면 먼저 백업을 내려받으세요.', confirmLabel: '최신 내용 불러오기', danger: true })) return;
+    try {
+      const next = await store.reloadSaved();
+      setEvidenceConfirmation('');
+      setErrors({});
+      setUndo(null);
+      navigate(next.draft ? step : 'setup');
+      setNotice('다른 탭에서 저장한 최신 내용을 불러왔습니다.');
+    } catch {
+      setNotice('저장된 내용을 읽을 수 없습니다. 이 탭의 내용을 백업으로 내려받아 두세요.');
+    }
   }
 
-  function closeConfirm(ok: boolean) {
-    setConfirmRequest(null);
-    confirmResolve.current(ok);
+  function openFinding(finding: Finding) {
+    if (finding.target.step === 'draft') openSection(finding.target.kind, finding.target.sectionId);
+    else if (finding.target.step === 'setup') navigate('setup', 'generate-draft');
+    else navigate('evidence');
+    setNotice(`‘${finding.match}’(${finding.type})을 찾아 지우거나 익명으로 바꿔 주세요.`);
   }
 
   function downloadBackup() {
@@ -365,7 +343,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
           <button className="button light ys-top" type="button" data-qr aria-label="QR 코드로 접속">📱 QR</button>
           <div className="menu-container"><button className="button light project-menu-button" disabled={!ready} type="button" aria-expanded={projectMenu} aria-controls="project-menu" onClick={() => setProjectMenu(value => !value)}>프로젝트 <span aria-hidden="true">⌄</span></button>
             {projectMenu && <div className="project-menu" id="project-menu">
-              <p className="menu-meta">{profile.title}<br />마지막 백업: {formatBackup(lastBackup)}</p>
+              <p className="menu-meta">{profile.title}<br />마지막 백업: {formatBackup(lastBackup)}<br />저장 공간: {persisted ? '브라우저가 유지함' : '브라우저가 정리할 수 있음'}</p>
               <button type="button" onClick={() => { downloadBackup(); setProjectMenu(false); }}>백업 다운로드</button>
               <button type="button" onClick={() => inputFile.current?.click()}>백업 불러오기</button>
               <button type="button" className="danger-text" onClick={resetProject}>프로젝트 삭제</button>
@@ -392,7 +370,12 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
       })}</nav>
       {step !== 'setup' && <div className="intro"><h1>{titles[step]}</h1></div>}
       <div className="announcements" aria-live="polite">
-        {saveIssue && <div className="inline-note alert-note">{saveIssue} <button type="button" className="text-button" onClick={downloadBackup}>지금 백업 내려받기</button></div>}
+        {saveIssue && <div className="inline-note alert-note">{issueText[saveIssue]} <button type="button" className="text-button" onClick={downloadBackup}>지금 백업 내려받기</button></div>}
+        {externalUpdate && <div className="inline-note alert-note">다른 탭에서 이 대회의 작업을 저장했습니다. <button type="button" className="text-button" onClick={reloadFromOtherTab}>최신 내용 불러오기</button></div>}
+        {showBackupReminder && <div className="inline-note alert-note backup-reminder">
+          {lastBackup ? '마지막 백업 후 7일이 지났습니다.' : '아직 백업한 적이 없습니다.'} 이 브라우저는 저장 공간 유지를 약속하지 않았습니다. 아이폰 Safari처럼 오래 쓰지 않은 사이트의 데이터를 지우는 브라우저도 있으니 백업을 내려받거나 앱으로 설치해 두세요.
+          <span className="reminder-actions"><button type="button" className="text-button" onClick={downloadBackup}>백업 내려받기</button><button type="button" className="text-button" onClick={() => setReminderClosed(true)}>닫기</button></span>
+        </div>}
         {notice && <div className="inline-note">{notice}</div>}
         {undo && <div className="inline-note">선택한 절을 자동 문안으로 되돌렸습니다. <button type="button" className="text-button" onClick={undoRestore}>실행 취소</button></div>}
         {step === 'draft' && changes.inputs && <div className="inline-note alert-note">기본 정보에 변경 사항이 있습니다. <button type="button" className="text-button" onClick={() => navigate('setup', 'generate-draft')}>초안에 반영하러 가기</button></div>}
@@ -410,10 +393,10 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
       {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
         onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} />}
-      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} onDownload={download} onBackup={downloadBackup}
+      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} onFinding={openFinding} onDownload={download} onBackup={downloadBackup}
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} />}
     </main>
-    <ConfirmDialog request={confirmRequest} onClose={closeConfirm} />
+    {dialog}
     <p className="ys-credit">© 2026 엽쌤. All rights reserved. · <a href="https://gmlduqzhd123-lab.github.io/YScode/">엽쌤의 다른 앱 보기 →</a></p>
   </>;
 }

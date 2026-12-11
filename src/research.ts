@@ -53,13 +53,18 @@ export const contestExamples: Partial<Record<ProfileId, Research>> = {
   'field-national-70-2026': { ...exampleResearch, subject: '국어', title: '근거에 응답하는 독서 대화로 읽기 참여 높이기', baseline: '가상 학급에서 읽기 토론에 참여하는 학생이 일부에 집중되고 근거를 제시하는 발언이 적다.', unit: '읽기 토의', goal: '학생마다 글 속 근거를 들어 말하고 친구 설명에 질문으로 응답한다.' },
 };
 
-const strategies: Record<string, [string, string, string]> = {
+export const strategies: Record<string, [string, string, string]> = {
   과학: ['관찰·실험 기록에서 설명에 쓸 근거를 한 가지 고른다.', '같은 기록에 대한 설명을 모둠에서 비교한다.', '새로운 관찰 자료로 주장과 근거를 연결한다.'],
   국어: ['텍스트에서 자신의 해석을 뒷받침하는 표현을 찾는다.', '서로 다른 해석과 근거를 비교하고 질문을 남긴다.', '새 글에 자신의 해석과 근거를 연결한다.'],
   수학: ['문제의 조건을 표·식·그림 중 하나로 표현한다.', '서로 다른 풀이의 근거와 적용 조건을 비교한다.', '조건을 바꾼 문제에 전략을 다시 적용한다.'],
   사회: ['지역이나 사회 현상에 대한 자료를 비교한다.', '모둠별 해석을 질문과 근거로 점검한다.', '새 자료를 읽고 자신의 판단과 근거를 정리한다.'],
   영어: ['짧은 말이나 글에서 표현의 쓰임을 확인한다.', '짝과 대화하며 표현을 고르고 서로 의견을 준다.', '바뀐 상황에서 같은 표현을 써 보고 이유를 말한다.'],
   체육: ['핵심 동작이나 팀 활동의 수행 기준을 확인한다.', '짝의 수행을 안전하게 관찰하고 구체적인 피드백을 주고받는다.', '새 상황에 동작을 적용하고 수행 과정을 성찰한다.'],
+  음악: ['악곡의 박자·가락·셈여림 같은 특징을 듣고 느낌과 그 근거를 말한다.', '모둠에서 표현 방법을 비교하고 서로의 연주나 노래를 들은 뒤 의견을 나눈다.', '새 악곡이나 상황에 같은 표현 요소를 적용해 연주하고 과정을 성찰한다.'],
+  미술: ['작품이나 주변 대상을 관찰하고 조형 요소와 원리를 찾아 기록한다.', '아이디어 스케치를 모둠에서 비교하고 서로의 표현 의도를 질문한다.', '수정한 계획으로 작품을 완성하고 표현 과정과 의도를 설명한다.'],
+  도덕: ['생활 장면에서 가치·덕목과 관련된 행동을 찾아 그 이유를 말한다.', '서로 다른 판단과 근거를 모둠 대화로 비교하고 존중하는 표현을 연습한다.', '새로운 생활 상황에 실천 계획을 세워 적용하고 실천 과정을 성찰한다.'],
+  실과: ['생활 속 문제를 확인하고 필요한 기능·재료·안전 수칙을 정리한다.', '실습 계획을 모둠에서 비교하고 안전과 효율을 함께 점검한다.', '실습 결과를 생활에 적용해 보고 개선할 점을 기록한다.'],
+  통합교과: ['주제와 관련된 경험을 떠올리고 놀이·활동 속에서 궁금한 점을 찾는다.', '친구와 함께 놀이·표현 방법을 비교하고 서로의 생각을 나눈다.', '배운 것을 생활 장면에 적용해 보고 느낀 점을 그림이나 말로 표현한다.'],
 };
 
 function tidy(text: string) {
@@ -294,10 +299,10 @@ export function criteriaForSection<T extends CriterionLike>(criteria: readonly T
 
 export const reviewDone = (status: string) => status === '기록 입력됨' || status === '비교 조건 입력됨';
 
-export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft) {
+export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, identityFindings = 0) {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
-  // The identity check is always a manual item.
-  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), '직접 확인'];
+  // The identity check stays manual unless the automatic scan found something to fix.
+  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인'];
   return {
     attention: list.filter(status => status === '보완 필요').length,
     manual: list.filter(status => status === '직접 확인').length,

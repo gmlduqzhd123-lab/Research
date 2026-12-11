@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import type { Finding } from './privacy';
 import { chapterTitles, commonReviewStatuses, criteriaForSection, criterionTargets, evidenceEntered, exportBlocker, missingGuides, researchFieldLabels, researchTitle, reviewDone, reviewSummary, sectionLinks, summarizeMetric, textLength, type changedFields, type Draft, type Evidence, type Kind, type Lesson, type Metric, type Research, type Section } from './research';
 import { documentLabels, profiles, type ContestProfile, type ProfileId } from './competition';
 
@@ -323,9 +324,11 @@ export function DraftEditor({ profile, draft, kind, sectionId, onKind, onSelect,
   </section>;
 }
 
-export function ExportPanel({ profile, draft, changes, busy, lastBackup, onDownload, onBackup, onSetup, onEvidence, onSection, onShowRules }: {
+export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, onDownload, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
   profile: ContestProfile;
   draft: Draft;
+  findings: Finding[];
+  onFinding: (finding: Finding) => void;
   changes: ReturnType<typeof changedFields>;
   busy: Kind | null;
   lastBackup: string;
@@ -338,7 +341,8 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, onDownl
 }) {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   const labels = documentLabels(profile);
-  const summary = reviewSummary(profile.review.criteria, draft);
+  const summary = reviewSummary(profile.review.criteria, draft, findings.length);
+  const highFindings = findings.filter(item => item.level === 'high').length;
   const summaryText = summary.attention
     ? `보완이 필요한 항목이 ${summary.attention}개 있습니다. 내려받은 뒤 한글에서 고쳐도 되지만, 아래 항목을 먼저 확인하면 다시 고칠 일이 줄어듭니다.`
     : `자동 점검 항목은 입력되었습니다. 직접 확인 ${summary.manual}개를 살펴본 뒤 내려받으세요.`;
@@ -383,9 +387,17 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, onDownl
               </div>
             </li>;
           })}
-          <li>
-            <div className="review-heading"><strong>식별 정보 확인</strong><span className="warn-chip">직접 확인</span></div>
-            <small>본문과 부록의 학생 이름·사진·연락처를 확인하세요.</small>
+          <li id="identity-check">
+            <div className="review-heading"><strong>식별 정보 확인</strong><span className="warn-chip">{findings.length ? '보완 필요' : '직접 확인'}</span></div>
+            {findings.length
+              ? <small>자동 점검에서 {findings.length}건을 찾았습니다{highFindings ? ` (확실한 식별 정보 ${highFindings}건)` : ''}. 해당 위치를 열어 지우거나 익명으로 바꾸세요. ‘주의’ 항목은 실제 식별 정보가 아니면 그대로 두어도 됩니다.</small>
+              : <small>자동 점검에서 전화번호·이메일·주민등록번호 형식·학교명·지역명·이름으로 보이는 표현을 찾지 못했습니다. 사진과 첨부 자료, 한글에서 추가한 내용은 직접 확인하세요.</small>}
+            {findings.length > 0 && <ul className="finding-list">{findings.slice(0, 12).map((item, index) => <li key={index}>
+              <span className={item.level === 'high' ? 'danger-chip' : 'warn-chip'}>{item.level === 'high' ? item.type : `주의 · ${item.type}`}</span>
+              <span className="finding-text"><mark>{item.match}</mark><small>{item.where}</small></span>
+              <button type="button" className="text-button" onClick={() => onFinding(item)}>열기</button>
+            </li>)}</ul>}
+            {findings.length > 12 && <small>그 밖에 {findings.length - 12}건이 더 있습니다. 앞의 항목을 고치면 이어서 표시됩니다.</small>}
             <div className="review-actions"><button type="button" className="text-button" onClick={() => onSection('report', 'appendix')}>보고서 부록 열기</button></div>
           </li>
         </ul>
@@ -423,4 +435,16 @@ export function ConfirmDialog({ request, onClose }: { request: ConfirmRequest | 
       </div>
     </form>}
   </dialog>;
+}
+
+/** Promise-based confirm dialog shared by every destructive action. */
+export function useConfirm() {
+  const [request, setRequest] = useState<ConfirmRequest | null>(null);
+  const resolver = useRef<(ok: boolean) => void>(() => {});
+  const ask = (next: ConfirmRequest) => new Promise<boolean>(resolve => {
+    resolver.current = resolve;
+    setRequest(next);
+  });
+  const dialog = <ConfirmDialog request={request} onClose={ok => { setRequest(null); resolver.current(ok); }} />;
+  return { ask, dialog };
 }

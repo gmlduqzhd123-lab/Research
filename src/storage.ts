@@ -102,3 +102,20 @@ export function parseBackup(text: string): Project {
   }
   return value as unknown as Project;
 }
+
+/** Whether the browser promised to keep this site's storage. `null` means the API is unavailable. */
+export async function storagePersisted(): Promise<boolean | null> {
+  try {
+    return navigator.storage?.persisted ? await navigator.storage.persisted() : null;
+  } catch { return null; }
+}
+
+/** Asks the browser not to evict saved projects. Browsers decide without prompting in most cases. */
+export async function requestPersistentStorage(): Promise<boolean | null> {
+  try {
+    return navigator.storage?.persist ? await navigator.storage.persist() : null;
+  } catch { return null; }
+}
+
+export const projectChannelName = 'research-studio-projects';
+export type ProjectSaved = { type: 'saved'; profileId: ProfileId; revision: number };

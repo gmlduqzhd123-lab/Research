@@ -270,3 +270,14 @@ th { background: #ecf2ff; color: #2f4a7d; }
 .ys-credit a { color: inherit; }
 @media (max-width: 690px) { .ys-wide { display: none; } .ys-top { padding-inline: 9px; } }
 @media (max-width: 420px) { .header-save { display: none; } .bar-save { display: flex; } .contest-tools { gap: 8px; } .brand { font-size: 14px; gap: 6px; white-space: nowrap; } .brand-mark { flex: none; } .project-menu-button { white-space: nowrap; } .top-actions { gap: 5px; } .ys-top, .project-menu-button { padding-inline: 7px; font-size: 12px; } }
+
+/* 식별 정보 점검, 백업 알림 */
+.danger-chip { display: inline-block; border-radius: 40px; font-size: 12px; line-height: 1.45; font-weight: 750; padding: 4px 8px; white-space: nowrap; color: #8f1f2a; background: #fde6e7; }
+.finding-list { list-style: none; margin: 10px 0 4px; padding: 0; display: grid; gap: 6px; }
+.review-list .finding-list li { border: 1px solid #f0e2c6; background: #fffaf0; border-radius: 8px; padding: 8px 10px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.finding-text { display: grid; gap: 2px; min-width: 0; }
+.finding-text mark { background: #fff1c9; color: #5a3a0d; font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.review-list .finding-text small { margin-top: 0; }
+.backup-reminder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.reminder-actions { display: inline-flex; gap: 8px; }
+@media (max-width: 690px) { .review-list .finding-list li { grid-template-columns: minmax(0, 1fr) auto; } .review-list .finding-list li > span:first-child { grid-column: 1 / -1; justify-self: start; } }
