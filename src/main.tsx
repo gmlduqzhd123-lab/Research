@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { ContestBar, DraftEditor, EvidenceForm, ExportPanel, ResearchForm, SetupGuide, useConfirm, type SavedState } from './components';
 import { scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
-import { downloadFile, makeHwpx } from './hwpx';
+import { downloadFile } from './download';
 import { carryEdits, changedFields, contestExamples, evidenceEntered, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { loadProject, parseBackup } from './storage';
@@ -18,6 +18,8 @@ const steps = [
 type Step = typeof steps[number]['id'];
 
 const profilePreference = 'research-studio-active-profile';
+const updateEvent = 'research-studio-update';
+let updateAvailable = false;
 const backupPreference = (id: ProfileId) => `research-studio-backup-${id}`;
 const shortSave: Record<string, string> = { '저장 확인 중': '확인 중', '이 브라우저에 저장': '저장 전', '저장 중…': '저장 중', '저장됨': '저장됨', '백업 필요': '백업 필요' };
 
@@ -76,6 +78,12 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
   const [undo, setUndo] = useState<{ kind: Kind; section: Section } | null>(null);
   const [lastBackup, setLastBackup] = useState(() => readPreference(backupPreference(profileId)));
   const [reminderClosed, setReminderClosed] = useState(false);
+  const [updateReady, setUpdateReady] = useState(updateAvailable);
+  useEffect(() => {
+    const show = () => setUpdateReady(true);
+    window.addEventListener(updateEvent, show);
+    return () => window.removeEventListener(updateEvent, show);
+  }, []);
   const inputFile = useRef<HTMLInputElement>(null);
   const openedSaved = useRef(false);
 
@@ -272,7 +280,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
   }
 
   async function loadExample() {
-    if (JSON.stringify(project) !== JSON.stringify(initial) && !await ask({ title: '현재 프로젝트를 가상 예시로 바꿀까요?', message: `${profile.title}에서 작성한 내용이 예시로 바뀝니다. 필요하면 먼저 프로젝트 메뉴에서 백업을 내려받으세요.`, confirmLabel: '예시로 바꾸기', danger: true })) return;
+    if (projectProgress(project) && !await ask({ title: '현재 프로젝트를 가상 예시로 바꿀까요?', message: `${profile.title}에서 작성한 내용이 예시로 바뀝니다. 필요하면 먼저 프로젝트 메뉴에서 백업을 내려받으세요.`, confirmLabel: '예시로 바꾸기', danger: true })) return;
     setProject({ ...newProject(profileId), inputs: contestExamples[profileId] ?? exampleResearch });
     setEvidenceConfirmation('');
     setErrors({});
@@ -302,7 +310,9 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
     if (!project.draft || exportBlocker(kind, changes) || busy) return;
     setBusy(kind);
     try {
-      downloadFile(await makeHwpx(project.draft, kind, profileId), `${profile.title} ${labels[kind]}.hwpx`);
+      // The HWPX writer and its templates load only when a teacher downloads a file.
+      const exporter = await import('./hwpx').catch(() => { throw new Error('파일 생성 모듈을 불러오지 못했습니다. 새 버전이 배포되었을 수 있으니 새로고침한 뒤 다시 시도해 주세요.'); });
+      downloadFile(await exporter.makeHwpx(project.draft, kind, profileId), `${profile.title} ${labels[kind]}.hwpx`);
       setNotice(`${labels[kind]} HWPX를 내려받았습니다.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '한글 파일 생성에 실패했습니다.');
@@ -318,7 +328,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
       const restored = parseBackup(await file.text());
       if (restored.profileId !== profileId) throw new Error(`대회 선택에서 ${getProfile(restored.profileId).title}을 선택한 뒤 백업을 불러오세요.`);
       setProjectMenu(false);
-      if (project !== initial && !await ask({ title: '현재 작업을 백업 파일로 바꿀까요?', message: `${profile.title}에서 작성 중인 내용이 백업 파일의 내용으로 바뀝니다.`, confirmLabel: '불러오기', danger: true })) return;
+      if (projectProgress(project) && !await ask({ title: '현재 작업을 백업 파일로 바꿀까요?', message: `${profile.title}에서 작성 중인 내용이 백업 파일의 내용으로 바뀝니다.`, confirmLabel: '불러오기', danger: true })) return;
       setProject(restored);
       setEvidenceConfirmation('');
       setProjectMenu(false);
@@ -370,6 +380,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
       })}</nav>
       {step !== 'setup' && <div className="intro"><h1>{titles[step]}</h1></div>}
       <div className="announcements" aria-live="polite">
+        {updateReady && <div className="inline-note update-note">새 버전이 배포되었습니다. 새로고침하면 적용되며, 작성 내용은 이 브라우저에 그대로 남습니다. <button type="button" className="text-button" disabled={saveLabel === '저장 중…'} onClick={() => window.location.reload()}>새로고침</button></div>}
         {saveIssue && <div className="inline-note alert-note">{issueText[saveIssue]} <button type="button" className="text-button" onClick={downloadBackup}>지금 백업 내려받기</button></div>}
         {externalUpdate && <div className="inline-note alert-note">다른 탭에서 이 대회의 작업을 저장했습니다. <button type="button" className="text-button" onClick={reloadFromOtherTab}>최신 내용 불러오기</button></div>}
         {showBackupReminder && <div className="inline-note alert-note backup-reminder">
@@ -404,5 +415,15 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
 createRoot(document.getElementById('root')!).render(<App />);
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {}); });
+  window.addEventListener('load', () => {
+    // A new worker takes control right after a deploy; the open page still runs the old code.
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) { updateAvailable = true; window.dispatchEvent(new Event(updateEvent)); }
+      hadController = true;
+    });
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then(registration => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') registration.update().catch(() => {}); });
+    }).catch(() => {});
+  });
 }

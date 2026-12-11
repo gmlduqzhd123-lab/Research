@@ -26,7 +26,7 @@ npm run preview
 - `src/storage.ts`는 로컬 저장과 JSON 백업 검증을 담당한다. 다른 탭에서 같은 프로젝트를 먼저 저장한 경우에는 현재 탭에서 백업을 제공한다.
 - `src/hwpx.ts`는 브라우저에서 검토용 한컴 OWPML 문서를 만든다. 서식은 한글 2020의 빈 문서에 자체 작성한 제목, 문단, 표를 넣어 만들었다. 개발 시 서식을 다시 만들려면 `python -m pip install python-hwpx==7.0.0`과 `python scripts/make-template.py`를 실행한다. 사용자 실행에는 Python이나 한글 설치가 필요하지 않고, 파일 편집과 조판 검사에는 한컴오피스 한글을 사용한다.
 - 초안 생성은 로컬의 교과별 템플릿을 사용한다. 후속 생성 API는 `DraftProvider`가 반환하는 문서 구조를 유지하고 인증, 비밀값, 요청 한도를 서버에서 처리한다.
-- `node scripts/make-portable.mjs "연구대회 작업실.html"`은 빌드 결과에서 단일 HTML을 만든다. 저장소가 제한된 브라우저에서는 프로젝트 백업을 사용한다.
+- `npm run build:portable` 뒤 `node scripts/make-portable.mjs "연구대회 작업실.html"`을 실행하면 단일 HTML을 만든다. 일반 빌드는 한글 출력 모듈을 내려받을 때 따로 불러오므로 단일 HTML용 빌드를 분리했다. 저장소가 제한된 브라우저에서는 프로젝트 백업을 사용한다.
 
 ## GitHub Pages 배포
 
