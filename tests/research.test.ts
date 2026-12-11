@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankEvidence, blankMetric, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
+import { blankEvidence, blankLesson, blankMetric, changedSections, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
+import type { Project } from '../src/research';
 import { parseBackup } from '../src/storage';
 import { documentLabels, getProfile, profiles } from '../src/competition';
 
@@ -26,14 +27,14 @@ test('only computes a difference for comparable measurements', () => {
   assert.equal(summarizeMetric({ ...matched, after: '2.3' }).difference, 0);
   assert.equal(summarizeMetric({ ...matched, afterN: '23' }).difference, null);
   assert.equal(summarizeMetric({ ...matched, sameGroup: false }).difference, null);
-  const outcomes = reportEvidence({ ...blankEvidence, metric: { ...matched, unit: '%', after: '101' } });
+  const outcomes = reportEvidence({ ...blankEvidence, metrics: [{ ...matched, unit: '%', after: '101' }] });
   assert.equal(outcomes.find(section => section.id === 'results')?.table, undefined);
 });
 
 test('refreshes the report evidence sections while preserving original edits', () => {
   const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
   draft.report[2] = { ...draft.report[2], edited: true, paragraphs: ['교사의 실행 문안'] };
-  const evidence = { ...blankEvidence, lessons: [{ id: 'lesson-1', date: '2026-11-18', activity: '가상 실행', observation: '가상 관찰' }] };
+  const evidence = { ...blankEvidence, lessons: [{ ...blankLesson, id: 'lesson-1', date: '2026-11-18', activity: '가상 실행', observation: '가상 관찰' }] };
   const updated = updateReport(draft, evidence);
   assert.equal(updated.plan, draft.plan);
   assert.equal(updated.report[0], draft.report[0]);
@@ -54,7 +55,7 @@ test('imports the full draft and rejects malformed or mismatched documents', () 
 
 test('pending evidence blocks only the report while pending research inputs block both files', () => {
   const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
-  const evidence = { ...blankEvidence, lessons: [{ id: 'lesson-1', date: '', activity: '가상 실행', observation: '' }] };
+  const evidence = { ...blankEvidence, lessons: [{ ...blankLesson, id: 'lesson-1', date: '', activity: '가상 실행', observation: '' }] };
   const pendingEvidence = changedFields(draft, exampleResearch, evidence);
   assert.equal(exportBlocker('plan', pendingEvidence), null);
   assert.equal(exportBlocker('report', pendingEvidence), 'evidence');
@@ -66,14 +67,14 @@ test('pending evidence blocks only the report while pending research inputs bloc
 });
 
 test('shows evidence readiness without approving originality or source use', () => {
-  const partial = { ...blankEvidence, lessons: [{ id: 'lesson-1', date: '', activity: '가상 실행', observation: '가상 관찰' }] };
+  const partial = { ...blankEvidence, lessons: [{ ...blankLesson, id: 'lesson-1', date: '', activity: '가상 실행', observation: '가상 관찰' }] };
   const draft = localDraftProvider.generate(exampleResearch, partial);
   assert.deepEqual(commonReviewStatuses(draft), {
     practice: '보완 필요', method: '보완 필요', originality: '직접 확인', sources: '직접 확인',
   });
   const evidence = {
     lessons: [{ ...partial.lessons[0], date: '2026-08-21' }],
-    metric: { ...blankMetric, label: '가상 설명 점수', unit: '점', before: '2.3', after: '3.2', beforeN: '24', afterN: '24', sameGroup: true },
+    metrics: [{ ...blankMetric, label: '가상 설명 점수', unit: '점', before: '2.3', after: '3.2', beforeN: '24', afterN: '24', sameGroup: true }],
   };
   assert.deepEqual(commonReviewStatuses(updateReport(draft, evidence)), {
     practice: '기록 입력됨', method: '비교 조건 입력됨', originality: '직접 확인', sources: '직접 확인',
@@ -99,10 +100,10 @@ test('keeps contest-specific documents, rubric and saved projects under their ow
 test('treats a blank evidence form as empty even when only the unit is filled', () => {
   assert.equal(blankMetric.unit, '');
   assert.equal(evidenceEntered(blankEvidence), false);
-  assert.equal(evidenceEntered({ ...blankEvidence, metric: { ...blankMetric, unit: '점' } }), false);
-  assert.equal(evidenceEntered({ ...blankEvidence, metric: { ...blankMetric, before: '2' } }), true);
-  assert.equal(evidenceEntered({ ...blankEvidence, lessons: [{ id: 'l', date: '', activity: '', observation: '' }] }), false);
-  assert.equal(evidenceEntered({ ...blankEvidence, lessons: [{ id: 'l', date: '', activity: '가상', observation: '' }] }), true);
+  assert.equal(evidenceEntered({ ...blankEvidence, metrics: [{ ...blankMetric, unit: '점' }] }), false);
+  assert.equal(evidenceEntered({ ...blankEvidence, metrics: [{ ...blankMetric, before: '2' }] }), true);
+  assert.equal(evidenceEntered({ ...blankEvidence, lessons: [{ ...blankLesson }] }), false);
+  assert.equal(evidenceEntered({ ...blankEvidence, lessons: [{ ...blankLesson, activity: '가상' }] }), true);
 });
 
 test('previews the same chapter titles the draft generator uses for every contest', () => {
@@ -123,4 +124,97 @@ test('links review criteria to sections and counts review states for the export 
   assert.deepEqual(criteriaForSection(digital.review.criteria, 'report', 'results').map(item => item.title), ['연구 결과의 효과성']);
   const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
   assert.deepEqual(reviewSummary(getProfile(blankProject.profileId).review.criteria, draft), { attention: 2, manual: 3, done: 0 });
+});
+
+test('opens version 1 backups and stored projects as version 2 without losing records', () => {
+  const v1Evidence = {
+    lessons: [{ id: 'old-1', date: '2026-05-01', activity: '가상 실행', observation: '가상 관찰' }],
+    metric: { label: '가상 점수', unit: '점', before: '2', beforeN: '20', after: '3', afterN: '20', sameGroup: true },
+  };
+  const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
+  const v1 = { version: 1, profileId: blankProject.profileId, inputs: exampleResearch, evidence: v1Evidence, draft: { ...draft, evidence: v1Evidence } };
+  const project = parseBackup(JSON.stringify(v1));
+  assert.equal(project.version, 2);
+  assert.equal(project.profileRevision, getProfile(blankProject.profileId).revision);
+  assert.deepEqual(project.history, []);
+  assert.deepEqual(project.evidence.lessons[0], { ...blankLesson, id: 'old-1', date: '2026-05-01', activity: '가상 실행', observation: '가상 관찰' });
+  assert.equal(project.evidence.metrics.length, 1);
+  assert.equal(project.evidence.metrics[0].before, '2');
+  assert.equal(project.draft?.evidence.metrics[0].label, '가상 점수');
+  assert.equal(revisionChanged(project), false);
+
+  const unused = parseBackup(JSON.stringify({ ...v1, evidence: { lessons: [], metric: { ...v1Evidence.metric, label: '', before: '', beforeN: '', after: '', afterN: '', sameGroup: false } }, draft: null }));
+  assert.deepEqual(unused.evidence.metrics, []);
+  assert.equal(parseBackup(JSON.stringify(project)).evidence.metrics[0].id, 'metric-1');
+});
+
+test('links lessons to the planned schedule and reports changed or skipped lessons', () => {
+  const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
+  const planned = plannedLessons(draft.plan);
+  assert.deepEqual(planned, ['1차시 출발점 확인', '2차시 근거 찾기', '3차시 비교와 수정', '4차시 전이와 성찰']);
+  const evidence = {
+    ...blankEvidence,
+    lessons: [
+      { ...blankLesson, id: 'a', planned: planned[0], date: '2026-05-01', activity: '사전 과제', observation: '관찰' },
+      { ...blankLesson, id: 'b', planned: planned[1], status: 'changed' as const, date: '2026-05-08', activity: '모둠 비교', observation: '관찰', note: '시간 부족' },
+      { ...blankLesson, id: 'c', planned: planned[2], status: 'skipped' as const, date: '2026-05-15', note: '학교 행사' },
+    ],
+  };
+  const practice = updateReport(draft, evidence).report.find(section => section.id === 'practice')!;
+  assert.match(practice.paragraphs[0], /계획대로 1건, 바꿔서 실행 1건, 실행하지 못함 1건/);
+  assert.match(practice.paragraphs[0], /기록이 없는 계획 차시: 4차시 전이와 성찰/);
+  assert.deepEqual(practice.table?.headers, ['계획 차시', '실행일', '실제 활동', '관찰 내용']);
+  assert.equal(practice.table?.rows[1][2], '모둠 비교 (변경: 시간 부족)');
+  assert.equal(practice.table?.rows[2][2], '실행하지 못함: 학교 행사');
+  assert.equal(commonReviewStatuses(updateReport(draft, evidence)).practice, '기록 입력됨');
+  const missingReason = { ...evidence, lessons: [{ ...evidence.lessons[1], note: '' }] };
+  assert.equal(commonReviewStatuses(updateReport(draft, missingReason)).practice, '보완 필요');
+});
+
+test('reports several metrics and holds interpretation until every one is comparable', () => {
+  const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
+  const ready = { ...blankMetric, id: 'm1', label: '설명 점수', unit: '점', before: '2', beforeN: '24', after: '3', afterN: '24', sameGroup: true, missing: '결석 1명 제외' };
+  const pending = { ...ready, id: 'm2', label: '참여 비율', unit: '%', before: '50', after: '70', afterN: '22', missing: '' };
+  const evidence = { ...blankEvidence, metrics: [ready, pending] };
+  const updated = updateReport(draft, evidence);
+  const results = updated.report.find(section => section.id === 'results')!;
+  assert.equal(results.missing, true);
+  assert.deepEqual(results.table?.rows, [
+    ['설명 점수 (점)', '2 (24명)', '3 (24명)', '+1점'],
+    ['참여 비율 (%)', '50 (24명)', '70 (22명)', '비교 조건 확인 필요'],
+  ]);
+  assert.match(results.paragraphs[0], /비교 조건 확인 필요: 참여 비율/);
+  assert.match(results.paragraphs[0], /결측·제외 기준: 설명 점수 — 결석 1명 제외/);
+  assert.match(results.paragraphs[0], /결측·제외 기준 미입력: 참여 비율/);
+  assert.equal(commonReviewStatuses(updated).method, '보완 필요');
+  const both = updateReport(draft, { ...evidence, metrics: [ready, { ...pending, afterN: '24' }] });
+  assert.equal(both.report.find(section => section.id === 'results')!.missing, false);
+  assert.equal(commonReviewStatuses(both).method, '비교 조건 입력됨');
+});
+
+const edited0 = (d: Project['draft'] & object) => ({ ...d, plan: d.plan.map((section, i) => i ? section : { ...section, paragraphs: ['다른 문장'] }) });
+
+test('keeps the last ten drafts, newest first, and names the sections that differ', () => {
+  const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
+  let project: Project = { ...blankProject, inputs: exampleResearch, draft };
+  for (let i = 0; i < 12; i += 1) project = withVersion(project, `버전 ${i}`, `2026-12-${String(i + 1).padStart(2, '0')}T00:00:00.000Z`);
+  assert.equal(project.history.length, 10);
+  assert.equal(project.history[0].reason, '버전 11');
+  assert.equal(withVersion(blankProject, '초안 없음'), blankProject);
+  assert.equal(replaceDraft(project, project.draft!, '같은 초안'), project);
+  assert.equal(replaceDraft(project, edited0(project.draft!), '바뀐 초안').history[0].reason, '바뀐 초안');
+  const edited = { ...draft, report: draft.report.map(section => section.id === 'overview' ? { ...section, paragraphs: ['바뀐 문장'] } : section) };
+  assert.deepEqual(changedSections(draft, edited), [{ kind: 'report', title: '연구 배경과 목적' }]);
+  const restored = parseBackup(JSON.stringify(project));
+  assert.equal(restored.history.length, 10);
+  assert.throws(() => parseBackup(JSON.stringify({ ...project, history: [...project.history, project.history[0]] })), /버전 기록/);
+});
+
+test('notices when a project follows an older contest revision', () => {
+  assert.equal(revisionChanged(blankProject), false);
+  assert.equal(revisionChanged({ ...blankProject, profileRevision: '2026-01-01' }), true);
+  for (const profile of profiles) {
+    assert.match(profile.revision, /^\d{4}-\d{2}-\d{2}$/);
+    for (const source of profile.sources) assert.match(source.recorded, /^\d{4}-\d{2}-\d{2}$/, source.title);
+  }
 });

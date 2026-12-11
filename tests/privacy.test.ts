@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { scanProject, scanText } from '../src/privacy';
-import { blankEvidence, contestExamples, exampleResearch, localDraftProvider, strategies } from '../src/research';
+import { blankEvidence, blankLesson, contestExamples, exampleResearch, localDraftProvider, strategies } from '../src/research';
 import { documentLabels, getProfile, profiles } from '../src/competition';
 
 const types = (text: string) => scanText(text).map(item => `${item.type}:${item.match}`);
@@ -36,7 +36,7 @@ test('generated example drafts contain no identifying details for any contest', 
 test('points each finding at the place to fix it', () => {
   const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
   draft.report[2] = { ...draft.report[2], paragraphs: ['가람초등학교 학생들이 참여했다.'] };
-  const evidence = { ...blankEvidence, lessons: [{ id: 'l', date: '', activity: '연락 010-1111-2222', observation: '' }] };
+  const evidence = { ...blankEvidence, lessons: [{ ...blankLesson, activity: '연락 010-1111-2222' }] };
   const found = scanProject(exampleResearch, evidence, draft, { plan: '연구계획서', report: '연구보고서' });
   assert.deepEqual(found.map(item => [item.match, item.where, item.target.step]), [
     ['010-1111-2222', '실행 기록 1', 'evidence'],

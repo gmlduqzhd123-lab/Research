@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ContestBar, DraftEditor, EvidenceForm, ExportPanel, ResearchForm, SetupGuide, useConfirm, type SavedState } from './components';
+import { ContestBar, DraftEditor, EvidenceForm, ExportPanel, ResearchForm, SetupGuide, useConfirm, VersionPanel, type SavedState } from './components';
 import { scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
-import { carryEdits, changedFields, contestExamples, evidenceEntered, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { carryEdits, changedFields, contestExamples, evidenceEntered, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { loadProject, parseBackup } from './storage';
 import './styles.css';
@@ -78,6 +78,8 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
   const [undo, setUndo] = useState<{ kind: Kind; section: Section } | null>(null);
   const [lastBackup, setLastBackup] = useState(() => readPreference(backupPreference(profileId)));
   const [reminderClosed, setReminderClosed] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [revisionLater, setRevisionLater] = useState(false);
   const [updateReady, setUpdateReady] = useState(updateAvailable);
   useEffect(() => {
     const show = () => setUpdateReady(true);
@@ -230,7 +232,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
       generated.plan = carryEdits(generated.plan, project.draft.plan);
       generated.report = carryEdits(generated.report, project.draft.report);
     }
-    setProject(current => ({ ...current, draft: generated }));
+    setProject(current => ({ ...replaceDraft(current, generated, '초안 다시 만들기 전'), profileRevision: profile.revision }));
     setEvidenceConfirmation('');
     setKind('plan');
     setSectionId('');
@@ -279,6 +281,29 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
     setNotice('직접 편집한 문장을 되살렸습니다.');
   }
 
+  async function restoreVersion(id: string) {
+    const version = project.history.find(item => item.id === id);
+    if (!version || !await ask({ title: '이 버전으로 초안을 되돌릴까요?', message: `${version.reason} 상태로 계획서와 보고서를 바꿉니다. 지금 초안은 버전 기록에 남고, 연구 정보와 실행 기록은 그대로입니다.`, confirmLabel: '복원' })) return;
+    setProject(current => replaceDraft(current, version.draft, '버전 복원 전'));
+    setHistoryOpen(false);
+    setUndo(null);
+    setNotice('선택한 버전으로 초안을 되돌렸습니다. 바뀐 내용은 버전 기록에서 다시 되돌릴 수 있습니다.');
+  }
+
+  function applyRevision() {
+    if (!project.draft) {
+      setProject(current => ({ ...current, profileRevision: profile.revision }));
+      return;
+    }
+    const base = project.draft;
+    const generated = localDraftProvider.generate(base.inputs, base.evidence, profileId);
+    generated.plan = carryEdits(generated.plan, base.plan);
+    generated.report = carryEdits(generated.report, base.report);
+    setProject(current => ({ ...replaceDraft(current, generated, '기준 갱신 전'), profileRevision: profile.revision }));
+    const same = JSON.stringify(base) === JSON.stringify(generated);
+    setNotice(same ? '새 기준으로 초안을 다시 만들었습니다. 바뀐 문장은 없습니다.' : '새 기준으로 초안을 다시 만들었습니다. 직접 편집한 문장은 유지했고, 이전 초안은 버전 기록에 남겼습니다.');
+  }
+
   async function loadExample() {
     if (projectProgress(project) && !await ask({ title: '현재 프로젝트를 가상 예시로 바꿀까요?', message: `${profile.title}에서 작성한 내용이 예시로 바뀝니다. 필요하면 먼저 프로젝트 메뉴에서 백업을 내려받으세요.`, confirmLabel: '예시로 바꾸기', danger: true })) return;
     setProject({ ...newProject(profileId), inputs: contestExamples[profileId] ?? exampleResearch });
@@ -301,7 +326,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
     if (!project.draft) return;
     if (changes.inputs) { setNotice('기본 정보의 변경 내용을 반영하려면 연구 정보에서 초안을 갱신해 주세요.'); return; }
     const edited = project.draft.report.some(section => section.edited && evidenceIds.has(section.id));
-    setProject(current => current.draft ? { ...current, draft: updateReport(current.draft, current.evidence, profileId) } : current);
+    setProject(current => current.draft ? replaceDraft(current, updateReport(current.draft, current.evidence, profileId), '실행 기록 반영 전') : current);
     setEvidenceConfirmation(edited ? '보고서 표를 갱신했습니다. 직접 편집한 본문은 유지했습니다.' : '보고서의 실천 과정과 결과에 기록을 반영했습니다.');
     setFocusTarget('evidence-confirmation');
   }
@@ -324,7 +349,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
     event.target.value = '';
     if (!file) return;
     try {
-      if (file.size > 2_000_000) throw new Error('2MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
+      if (file.size > 5_000_000) throw new Error('5MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
       const restored = parseBackup(await file.text());
       if (restored.profileId !== profileId) throw new Error(`대회 선택에서 ${getProfile(restored.profileId).title}을 선택한 뒤 백업을 불러오세요.`);
       setProjectMenu(false);
@@ -389,6 +414,10 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
         </div>}
         {notice && <div className="inline-note">{notice}</div>}
         {undo && <div className="inline-note">선택한 절을 자동 문안으로 되돌렸습니다. <button type="button" className="text-button" onClick={undoRestore}>실행 취소</button></div>}
+        {ready && revisionChanged(project) && !revisionLater && <div className="inline-note alert-note revision-note">
+          이 대회의 기준이 갱신되었습니다({profile.revisionNote}). {project.draft ? '지금 초안은 이전 기준의 목차·심사 항목을 따릅니다.' : ''}
+          <span className="reminder-actions"><button type="button" className="text-button" onClick={applyRevision}>{project.draft ? '새 기준으로 초안 다시 만들기' : '새 기준 적용'}</button><button type="button" className="text-button" onClick={() => setRevisionLater(true)}>나중에</button></span>
+        </div>}
         {step === 'draft' && changes.inputs && <div className="inline-note alert-note">기본 정보에 변경 사항이 있습니다. <button type="button" className="text-button" onClick={() => navigate('setup', 'generate-draft')}>초안에 반영하러 가기</button></div>}
       </div>
       {!ready && <div className="surface" role="status">저장한 프로젝트를 확인하고 있습니다…</div>}
@@ -397,11 +426,12 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
         <SetupGuide profile={profile} />
       </div>}
       {ready && step === 'draft' && project.draft && <>
-        <DraftEditor profile={profile} draft={project.draft} kind={kind} sectionId={sectionId} onKind={value => { setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection}
+        {historyOpen && <VersionPanel draft={project.draft} history={project.history} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
+        <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection}
           onSetup={() => navigate('setup')} onEvidence={() => openEvidence(kind === 'report' && sectionId === 'results' ? 'method' : 'practice')} />
         <div className="step-actions"><button type="button" className="button light" onClick={() => navigate('evidence')}>실행 기록 입력</button><button type="button" className="button primary" onClick={() => navigate('export')}>점검·출력으로 이동 <span aria-hidden="true">→</span></button></div>
       </>}
-      {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
+      {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} planned={project.draft ? plannedLessons(project.draft.plan) : []} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
         onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} />}
       {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} onFinding={openFinding} onDownload={download} onBackup={downloadBackup}

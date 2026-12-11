@@ -106,3 +106,57 @@ test('서비스 워커가 화면 파일을 미리 저장해 오프라인에서�
   await expect(page.locator('.contest-name strong')).toBeVisible();
   await context.setOffline(false);
 });
+
+test('계획 차시와 연결해 기록하고, 이전 버전으로 복원한다', async ({ page }) => {
+  await startContest(page, '수업혁신사례연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /실행·근거/);
+  await expect(page.locator('.plan-coverage')).toContainText('1차시 출발점 확인');
+  await page.getByRole('button', { name: '+ 기록 추가' }).click();
+  await expect(page.locator('#lesson-0-planned')).toHaveValue('1차시 출발점 확인');
+  await page.locator('#lesson-0-status').selectOption('skipped');
+  await page.locator('#lesson-0-note').fill('학교 행사로 취소');
+  await page.locator('#apply-evidence').click();
+  await page.getByRole('button', { name: '실천 과정 보기' }).click();
+  await expect(page.locator('.editor-pane table')).toContainText('실행하지 못함: 학교 행사로 취소');
+
+  await page.getByRole('button', { name: /버전 기록 1/ }).click();
+  await expect(page.locator('.version-list li')).toHaveCount(1);
+  await expect(page.locator('.version-list li')).toContainText('실행 기록 반영 전');
+  await page.locator('.version-list').getByRole('button', { name: '복원' }).click();
+  await page.locator('dialog').getByRole('button', { name: '복원' }).click();
+  await expect(page.getByText('선택한 버전으로 초안을 되돌렸습니다.')).toBeVisible();
+  await page.locator('nav[aria-label$="목차"]').getByRole('button', { name: /실제 수업 운영/ }).click();
+  await expect(page.locator('.editor-pane table')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /버전 기록 2/ })).toBeVisible();
+});
+
+test('예전 기준으로 만든 프로젝트를 불러오면 기준 갱신을 안내하고 다시 만든다', async ({ page }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  const backup = JSON.parse((await download(page, () => page.getByRole('button', { name: '백업 다운로드' }).click())).toString('utf8'));
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...backup, profileRevision: '2026-01-01' })) });
+  await page.locator('dialog').getByRole('button', { name: '불러오기' }).click();
+  await expect(page.locator('.revision-note')).toContainText('이 대회의 기준이 갱신되었습니다');
+  await page.getByRole('button', { name: '새 기준으로 초안 다시 만들기' }).click();
+  await expect(page.locator('.revision-note')).toHaveCount(0);
+  await expect(page.getByText('새 기준으로 초안을 다시 만들었습니다', { exact: false })).toBeVisible();
+});
+
+test('버전 1 백업도 불러와 기록을 이어 쓴다', async ({ page }) => {
+  await startContest(page, '수업혁신사례연구대회');
+  const v1 = {
+    version: 1, profileId: 'elementary-jeonnam-2026-draft-v1',
+    inputs: { title: '', subject: '과학', grade: '5', count: '24', baseline: '가상 학급의 관찰 기록 설명이 어렵다.', goal: '증거와 주장을 연결해 설명한다.', unit: '', period: '' },
+    evidence: { lessons: [{ id: 'old', date: '2026-05-01', activity: '예전 기록 활동', observation: '예전 관찰' }], metric: { label: '예전 점수', unit: '점', before: '2', beforeN: '20', after: '3', afterN: '20', sameGroup: true } },
+    draft: null,
+  };
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'v1.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(v1)) });
+  await expect(page.getByText('연구 프로젝트를 불러왔습니다.')).toBeVisible();
+  await goToStep(page, /실행·근거/);
+  await expect(page.locator('#lesson-0-activity')).toHaveValue('예전 기록 활동');
+  await expect(page.locator('#metric-0-label')).toHaveValue('예전 점수');
+});

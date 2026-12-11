@@ -71,8 +71,8 @@ export function scanProject(inputs: Research, evidence: Evidence, draft: Draft |
     }
   };
   for (const key of scannedInputs) add(inputs[key], `연구 정보 · ${researchFieldLabels[key]}`, { step: 'setup' });
-  evidence.lessons.forEach((lesson, index) => add([lesson.activity, lesson.observation].join('\n'), `실행 기록 ${index + 1}`, { step: 'evidence' }));
-  add(evidence.metric.label, '사전·사후 집계', { step: 'evidence' });
+  evidence.lessons.forEach((lesson, index) => add([lesson.activity, lesson.observation, lesson.note].join('\n'), `실행 기록 ${index + 1}`, { step: 'evidence' }));
+  evidence.metrics.forEach((metric, index) => add([metric.label, metric.missing].join('\n'), `사전·사후 집계 ${index + 1}`, { step: 'evidence' }));
   if (draft) {
     for (const kind of ['plan', 'report'] as const) {
       draft[kind].forEach((section, index) => {

@@ -25,6 +25,7 @@ export async function recordEvidence(page: Page) {
   await page.locator('#lesson-0-date').fill('2026-11-18');
   await page.locator('#lesson-0-activity').fill('가상 근거 비교 활동');
   await page.locator('#lesson-0-observation').fill('근거를 들어 설명을 고친 모둠이 늘었다.');
+  await page.getByRole('button', { name: '+ 지표 추가' }).click();
   await page.getByLabel('측정 지표').first().fill('가상 설명 점수');
   await page.getByLabel('단위').first().fill('점');
   await page.getByLabel('사전 값').first().fill('2.1');
