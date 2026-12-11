@@ -1,37 +1,59 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ContestSummary, DraftEditor, EvidenceForm, ExportPanel, ResearchForm } from './components';
+import { ConfirmDialog, ContestBar, DraftEditor, EvidenceForm, ExportPanel, ResearchForm, SetupGuide, type ConfirmRequest, type SavedState } from './components';
 import { downloadFile, makeHwpx } from './hwpx';
-import { carryEdits, changedFields, contestExamples, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research } from './research';
+import { carryEdits, changedFields, contestExamples, evidenceEntered, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { loadProject, parseBackup, saveProject, StorageConflict } from './storage';
 import './styles.css';
 
 const steps = [
-  { id: 'setup', label: '연구 정보', title: '연구 기본 정보' },
-  { id: 'draft', label: '초안 편집', title: '계획서와 보고서 초안' },
-  { id: 'evidence', label: '실행·근거', title: '실행과 검증 자료 기록' },
-  { id: 'export', label: '점검·출력', title: '작성 상태 확인 및 한글 출력' },
+  { id: 'setup', label: '연구 정보' },
+  { id: 'draft', label: '초안 편집' },
+  { id: 'evidence', label: '실행·근거' },
+  { id: 'export', label: '점검·출력' },
 ] as const;
 type Step = typeof steps[number]['id'];
 
 const profilePreference = 'research-studio-active-profile';
+const backupPreference = (id: ProfileId) => `research-studio-backup-${id}`;
+const shortSave: Record<string, string> = { '저장 확인 중': '확인 중', '이 브라우저에 저장': '저장 전', '저장 중…': '저장 중', '저장됨': '저장됨', '백업 필요': '백업 필요' };
+
+function readPreference(key: string) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function writePreference(key: string, value: string) {
+  try { localStorage.setItem(key, value); } catch { /* Keep the value for this visit. */ }
+}
+
+function formatBackup(value: string | null) {
+  if (!value) return '없음';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '없음';
+  const time = date.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+  return date.toDateString() === new Date().toDateString() ? `오늘 ${time}` : `${date.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })} ${time}`;
+}
+
+function projectProgress(project: Project) {
+  if (project.draft) return '초안 있음';
+  return Object.values(project.inputs).some(value => value.trim()) || evidenceEntered(project.evidence) ? '작성 중' : '';
+}
 
 function App() {
+  // A visitor without a remembered contest sees the contest cards first.
+  const [firstVisit] = useState(() => !isProfileId(readPreference(profilePreference)));
   const [profileId, setProfile] = useState<ProfileId>(() => {
-    try {
-      const saved = localStorage.getItem(profilePreference);
-      if (isProfileId(saved)) return saved;
-    } catch { /* The editor can start with the default if local preferences are unavailable. */ }
-    return defaultProfile.id;
+    const saved = readPreference(profilePreference);
+    return isProfileId(saved) ? saved : defaultProfile.id;
   });
-  return <ProjectApp key={profileId} profileId={profileId} onProfile={next => {
-    try { localStorage.setItem(profilePreference, next); } catch { /* Keep the selection for this visit. */ }
+  return <ProjectApp key={profileId} profileId={profileId} initialPicker={firstVisit && profileId === defaultProfile.id} onProfile={next => {
+    writePreference(profilePreference, next);
     setProfile(next);
   }} />;
 }
 
-function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile: (id: ProfileId) => void }) {
+function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: ProfileId; initialPicker: boolean; onProfile: (id: ProfileId) => void }) {
   const [initial] = useState(() => newProject(profileId));
   const [project, setProject] = useState<Project>(initial);
   const profile = getProfile(profileId);
@@ -48,7 +70,12 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
   const [errors, setErrors] = useState<Partial<Record<keyof Research, string>>>({});
   const [busy, setBusy] = useState<Kind | null>(null);
   const [projectMenu, setProjectMenu] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(initialPicker);
+  const [savedProjects, setSavedProjects] = useState<SavedState>({});
+  const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
+  const confirmResolve = useRef<(ok: boolean) => void>(() => {});
+  const [undo, setUndo] = useState<{ kind: Kind; section: Section } | null>(null);
+  const [lastBackup, setLastBackup] = useState(() => readPreference(backupPreference(profileId)));
   const inputFile = useRef<HTMLInputElement>(null);
   const revision = useRef(0);
   const loaded = useRef<Project>(initial);
@@ -99,6 +126,26 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
   }, [project, ready]);
 
   useEffect(() => {
+    if (!pickerOpen) return;
+    let active = true;
+    Promise.all(profiles.map(item => loadProject(item.id)
+      .then(snapshot => [item.id, snapshot ? projectProgress(snapshot.project) : ''] as const)
+      .catch(() => [item.id, ''] as const)))
+      .then(entries => { if (active) setSavedProjects(Object.fromEntries(entries)); });
+    return () => { active = false; };
+  }, [pickerOpen]);
+
+  useEffect(() => {
+    if (!projectMenu) return;
+    const close = (event: KeyboardEvent | MouseEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !(event.target as Element).closest('.menu-container')) setProjectMenu(false);
+    };
+    document.addEventListener('keydown', close);
+    document.addEventListener('mousedown', close);
+    return () => { document.removeEventListener('keydown', close); document.removeEventListener('mousedown', close); };
+  }, [projectMenu]);
+
+  useEffect(() => {
     if (!focusTarget) return;
     const target = document.getElementById(focusTarget);
     target?.focus({ preventScroll: true });
@@ -106,13 +153,57 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
     setFocusTarget('');
   }, [focusTarget]);
 
-  const active = steps.find(item => item.id === step)!;
   const changes = changedFields(project.draft, project.inputs, project.evidence);
   const hasDraft = project.draft !== null;
-  const canOpen = (next: Step) => ready && (next === 'setup' || next === 'evidence' || hasDraft);
+  const canOpen = (next: Step) => next === 'setup' || next === 'evidence' || hasDraft;
+  const titles: Record<Step, string> = {
+    setup: '연구 기본 정보',
+    draft: `${labels.plan}·${labels.report} 초안`,
+    evidence: '실행과 검증 자료 기록',
+    export: '작성 상태 확인 및 한글 출력',
+  };
+  const stepState = (id: Step): 'done' | 'attention' | null => {
+    if (id === 'setup') return changes.inputs ? 'attention' : hasDraft ? 'done' : null;
+    if (id === 'evidence') return hasDraft && changes.evidence ? 'attention' : hasDraft && evidenceEntered(project.evidence) ? 'done' : null;
+    return null;
+  };
+  const allEntries = { ...savedProjects, [profileId]: projectProgress(project) };
+
+  function ask(request: ConfirmRequest) {
+    return new Promise<boolean>(resolve => {
+      confirmResolve.current = resolve;
+      setConfirmRequest(request);
+    });
+  }
+
+  function closeConfirm(ok: boolean) {
+    setConfirmRequest(null);
+    confirmResolve.current(ok);
+  }
+
+  function downloadBackup() {
+    downloadFile(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' }), `${profile.title} 연구 프로젝트 백업.json`);
+    const now = new Date().toISOString();
+    writePreference(backupPreference(profileId), now);
+    setLastBackup(now);
+  }
+
+  function showRules() {
+    const details = document.getElementById('contest-details') as HTMLDetailsElement | null;
+    if (!details) return;
+    details.open = true;
+    details.scrollIntoView({ block: 'start' });
+    details.querySelector('summary')?.focus({ preventScroll: true });
+  }
+
+  function selectProfile(id: ProfileId) {
+    if (id === profileId) { writePreference(profilePreference, id); setPickerOpen(false); return; }
+    onProfile(id);
+  }
 
   function navigate(next: Step, target?: string) {
     setNotice('');
+    setUndo(null);
     setStep(next);
     if (target) setFocusTarget(target);
     else window.scrollTo(0, 0);
@@ -166,7 +257,13 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
     setErrors(current => ({ ...current, [key]: undefined }));
   }
 
+  function openLocked() {
+    navigate('setup', 'generate-draft');
+    setNotice('초안을 먼저 만들어 주세요. 기본 정보를 입력하고 초안 만들기를 누르면 초안 편집과 점검·출력이 열립니다.');
+  }
+
   function editSection(section: string, text: string) {
+    setUndo(null);
     const lines = text.split(/\n{2,}/);
     const paragraphs = lines.length > 50 ? [...lines.slice(0, 49), lines.slice(49).join('\n\n')] : lines;
     setProject(current => current.draft ? {
@@ -175,13 +272,43 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
     } : current);
   }
 
-  function restoreSection(section: string) {
-    if (!project.draft || !window.confirm('이 절을 자동 문안으로 되돌릴까요?')) return;
+  async function restoreSection(section: string) {
+    if (!project.draft) return;
+    const previous = project.draft[kind].find(item => item.id === section);
+    if (!previous || !await ask({ title: '이 절을 자동 문안으로 되돌릴까요?', message: '직접 편집한 문장이 자동 문안으로 바뀝니다. 바로 다음에 실행 취소할 수 있습니다.', confirmLabel: '되돌리기' })) return;
     const generated = localDraftProvider.generate(project.draft.inputs, project.draft.evidence, profileId);
     setProject(current => current.draft ? {
       ...current, draft: { ...current.draft, [kind]: current.draft[kind].map(item => item.id === section ? generated[kind].find(item => item.id === section)! : item) },
     } : current);
-    setNotice('선택한 절을 자동 문안으로 되돌렸습니다.');
+    setNotice('');
+    setUndo({ kind, section: previous });
+  }
+
+  function undoRestore() {
+    if (!undo) return;
+    setProject(current => current.draft ? {
+      ...current, draft: { ...current.draft, [undo.kind]: current.draft[undo.kind].map(item => item.id === undo.section.id ? undo.section : item) },
+    } : current);
+    setUndo(null);
+    setNotice('직접 편집한 문장을 되살렸습니다.');
+  }
+
+  async function loadExample() {
+    if (JSON.stringify(project) !== JSON.stringify(initial) && !await ask({ title: '현재 프로젝트를 가상 예시로 바꿀까요?', message: `${profile.title}에서 작성한 내용이 예시로 바뀝니다. 필요하면 먼저 프로젝트 메뉴에서 백업을 내려받으세요.`, confirmLabel: '예시로 바꾸기', danger: true })) return;
+    setProject({ ...newProject(profileId), inputs: contestExamples[profileId] ?? exampleResearch });
+    setEvidenceConfirmation('');
+    setErrors({});
+    setNotice('가상의 초등 연구 예시를 불러왔습니다.');
+  }
+
+  async function resetProject() {
+    setProjectMenu(false);
+    if (!await ask({ title: '이 대회의 프로젝트를 삭제할까요?', message: `이 브라우저에 저장된 ${profile.title} 작업이 지워집니다. 다른 대회의 작업은 그대로 남습니다.`, confirmLabel: '삭제', danger: true })) return;
+    setProject(newProject(profileId));
+    setEvidenceConfirmation('');
+    setErrors({});
+    navigate('setup');
+    setNotice('프로젝트를 초기화했습니다.');
   }
 
   function applyEvidence() {
@@ -212,7 +339,8 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
       if (file.size > 2_000_000) throw new Error('2MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
       const restored = parseBackup(await file.text());
       if (restored.profileId !== profileId) throw new Error(`대회 선택에서 ${getProfile(restored.profileId).title}을 선택한 뒤 백업을 불러오세요.`);
-      if (project !== initial && !window.confirm('이 대회의 현재 작업을 백업 파일로 바꿀까요?')) return;
+      setProjectMenu(false);
+      if (project !== initial && !await ask({ title: '현재 작업을 백업 파일로 바꿀까요?', message: `${profile.title}에서 작성 중인 내용이 백업 파일의 내용으로 바뀝니다.`, confirmLabel: '불러오기', danger: true })) return;
       setProject(restored);
       setEvidenceConfirmation('');
       setProjectMenu(false);
@@ -226,19 +354,21 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
     }
   }
 
+  const saveStatus = (extra: string) => <span className={`save-state ${extra}`} role="status"><span className={saveIssue ? 'save-dot attention' : 'save-dot'} aria-hidden="true" /><span className="save-long">{saveLabel}</span><span className="save-short">{shortSave[saveLabel] ?? saveLabel}</span></span>;
+
   return <>
     <header className="top-bar">
       <div className="top-inner">
         <button className="brand" onClick={() => navigate('setup')} aria-label="연구대회 작업실 홈"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span><span>연구대회 작업실<small>초등 교원용</small></span></button>
-        <div className="top-actions"><span className="save-state" role="status"><span className={saveIssue ? 'save-dot attention' : 'save-dot'} />{saveLabel}</span>
+        <div className="top-actions">{saveStatus('header-save')}
           <button className="button light ys-top" type="button" data-ys-install>📲 <span className="ys-wide">앱 </span>설치</button>
           <button className="button light ys-top" type="button" data-qr aria-label="QR 코드로 접속">📱 QR</button>
-          <div className="menu-container"><button className="button light project-menu-button" disabled={!ready} type="button" aria-expanded={projectMenu} onClick={() => { setProjectMenu(value => !value); setConfirmReset(false); }}>프로젝트 <span aria-hidden="true">⌄</span></button>
-            {projectMenu && <div className="project-menu">
-              <button type="button" onClick={() => { downloadFile(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' }), '연구 프로젝트 백업.json'); setProjectMenu(false); }}>백업 다운로드</button>
+          <div className="menu-container"><button className="button light project-menu-button" disabled={!ready} type="button" aria-expanded={projectMenu} aria-controls="project-menu" onClick={() => setProjectMenu(value => !value)}>프로젝트 <span aria-hidden="true">⌄</span></button>
+            {projectMenu && <div className="project-menu" id="project-menu">
+              <p className="menu-meta">{profile.title}<br />마지막 백업: {formatBackup(lastBackup)}</p>
+              <button type="button" onClick={() => { downloadBackup(); setProjectMenu(false); }}>백업 다운로드</button>
               <button type="button" onClick={() => inputFile.current?.click()}>백업 불러오기</button>
-              <button type="button" className="danger-text" onClick={() => setConfirmReset(value => !value)}>프로젝트 삭제</button>
-              {confirmReset && <div className="confirm-box"><p>이 대회에 저장된 프로젝트를 지울까요?</p><button type="button" onClick={() => { setProject(newProject(profileId)); setEvidenceConfirmation(''); setConfirmReset(false); setProjectMenu(false); setErrors({}); navigate('setup'); setNotice('프로젝트를 초기화했습니다.'); }}>삭제 확인</button></div>}
+              <button type="button" className="danger-text" onClick={resetProject}>프로젝트 삭제</button>
             </div>}
           </div>
           <input type="file" accept="application/json,.json" ref={inputFile} hidden onChange={importBackup} />
@@ -246,31 +376,44 @@ function ProjectApp({ profileId, onProfile }: { profileId: ProfileId; onProfile:
       </div>
     </header>
     <main className="workspace">
-      <div className="contest-switch">
-        <label htmlFor="contest-profile">대회 선택</label><select id="contest-profile" value={profileId} disabled={!ready || !!busy} onChange={event => { if (isProfileId(event.target.value)) onProfile(event.target.value); }}>
-          {profiles.map(item => <option key={item.id} value={item.id}>{item.shortTitle}</option>)}
-        </select>
-      </div>
-      <ContestSummary profile={profile} />
-      <nav className="steps" aria-label="작성 단계">{steps.map((item, i) => <button key={item.id} type="button" aria-current={item.id === step ? 'step' : undefined} disabled={!canOpen(item.id)} onClick={() => navigate(item.id)}><span className="step-number">{i + 1}</span><span>{item.label}</span></button>)}</nav>
-      {step !== 'setup' && <div className="intro"><h1>{active.title}</h1></div>}
+      <ContestBar profile={profile} pickerOpen={pickerOpen} disabled={!ready || !!busy} saved={allEntries} saveStatus={saveStatus('bar-save')}
+        onTogglePicker={() => setPickerOpen(value => !value)} onSelect={selectProfile} />
+      <nav className="steps" aria-label="작성 단계">{steps.map((item, i) => {
+        const locked = !canOpen(item.id);
+        const state = stepState(item.id);
+        return <button key={item.id} type="button" className={locked ? 'locked' : undefined} aria-current={item.id === step ? 'step' : undefined} aria-disabled={locked || undefined} disabled={!ready}
+          title={locked ? '초안을 만든 뒤 열 수 있습니다' : undefined} onClick={() => locked ? openLocked() : navigate(item.id)}>
+          <span className={`step-number${state === 'done' ? ' done' : ''}`} aria-hidden="true">{state === 'done' ? '✓' : i + 1}</span>
+          <span>{item.label}</span>
+          {state === 'done' && <span className="sr-only"> (완료)</span>}
+          {state === 'attention' && <><i className="step-dot" aria-hidden="true" /><span className="sr-only"> (반영 필요)</span></>}
+          {locked && <span className="sr-only"> (초안을 만든 뒤 열림)</span>}
+        </button>;
+      })}</nav>
+      {step !== 'setup' && <div className="intro"><h1>{titles[step]}</h1></div>}
       <div className="announcements" aria-live="polite">
-        {saveIssue && <div className="inline-note alert-note">{saveIssue}</div>}
+        {saveIssue && <div className="inline-note alert-note">{saveIssue} <button type="button" className="text-button" onClick={downloadBackup}>지금 백업 내려받기</button></div>}
         {notice && <div className="inline-note">{notice}</div>}
+        {undo && <div className="inline-note">선택한 절을 자동 문안으로 되돌렸습니다. <button type="button" className="text-button" onClick={undoRestore}>실행 취소</button></div>}
         {step === 'draft' && changes.inputs && <div className="inline-note alert-note">기본 정보에 변경 사항이 있습니다. <button type="button" className="text-button" onClick={() => navigate('setup', 'generate-draft')}>초안에 반영하러 가기</button></div>}
       </div>
       {!ready && <div className="surface" role="status">저장한 프로젝트를 확인하고 있습니다…</div>}
-      {ready && step === 'setup' && <ResearchForm profile={profile} values={project.inputs} errors={errors} onChange={setInput} onSubmit={generate} onExample={() => { if (JSON.stringify(project) !== JSON.stringify(initial) && !window.confirm('이 대회의 현재 프로젝트를 가상 예시로 바꿀까요?')) return; setProject({ ...newProject(profileId), inputs: contestExamples[profileId] ?? exampleResearch }); setEvidenceConfirmation(''); setErrors({}); setNotice('가상의 초등 연구 예시를 불러왔습니다.'); }} />}
+      {ready && step === 'setup' && <div className="setup-layout">
+        <ResearchForm profile={profile} values={project.inputs} errors={errors} onChange={setInput} onSubmit={generate} onExample={loadExample} />
+        <SetupGuide profile={profile} />
+      </div>}
       {ready && step === 'draft' && project.draft && <>
-        <DraftEditor profile={profile} draft={project.draft} kind={kind} sectionId={sectionId} onKind={value => { setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection} />
+        <DraftEditor profile={profile} draft={project.draft} kind={kind} sectionId={sectionId} onKind={value => { setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection}
+          onSetup={() => navigate('setup')} onEvidence={() => openEvidence(kind === 'report' && sectionId === 'results' ? 'method' : 'practice')} />
         <div className="step-actions"><button type="button" className="button light" onClick={() => navigate('evidence')}>실행 기록 입력</button><button type="button" className="button primary" onClick={() => navigate('export')}>점검·출력으로 이동 <span aria-hidden="true">→</span></button></div>
       </>}
       {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
-        onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} />}
-      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} onDownload={download}
-        onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} />}
+        onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} />}
+      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} onDownload={download} onBackup={downloadBackup}
+        onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} />}
     </main>
+    <ConfirmDialog request={confirmRequest} onClose={closeConfirm} />
     <p className="ys-credit">© 2026 엽쌤. All rights reserved. · <a href="https://gmlduqzhd123-lab.github.io/YScode/">엽쌤의 다른 앱 보기 →</a></p>
   </>;
 }

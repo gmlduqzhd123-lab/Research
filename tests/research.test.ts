@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankEvidence, blankMetric, blankProject, blankResearch, carryEdits, changedFields, commonReviewStatuses, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
+import { blankEvidence, blankMetric, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
 import { parseBackup } from '../src/storage';
 import { documentLabels, getProfile, profiles } from '../src/competition';
 
@@ -21,7 +21,7 @@ test('generates a proposed lesson plan and flags missing report outcomes', () =>
 });
 
 test('only computes a difference for comparable measurements', () => {
-  const matched = { ...blankMetric, label: '설명 점수', before: '2.3', after: '3.2', beforeN: '24', afterN: '24', sameGroup: true };
+  const matched = { ...blankMetric, label: '설명 점수', unit: '점', before: '2.3', after: '3.2', beforeN: '24', afterN: '24', sameGroup: true };
   assert.equal(summarizeMetric(matched).difference, .9);
   assert.equal(summarizeMetric({ ...matched, after: '2.3' }).difference, 0);
   assert.equal(summarizeMetric({ ...matched, afterN: '23' }).difference, null);
@@ -73,7 +73,7 @@ test('shows evidence readiness without approving originality or source use', () 
   });
   const evidence = {
     lessons: [{ ...partial.lessons[0], date: '2026-08-21' }],
-    metric: { ...blankMetric, label: '가상 설명 점수', before: '2.3', after: '3.2', beforeN: '24', afterN: '24', sameGroup: true },
+    metric: { ...blankMetric, label: '가상 설명 점수', unit: '점', before: '2.3', after: '3.2', beforeN: '24', afterN: '24', sameGroup: true },
   };
   assert.deepEqual(commonReviewStatuses(updateReport(draft, evidence)), {
     practice: '기록 입력됨', method: '비교 조건 입력됨', originality: '직접 확인', sources: '직접 확인',
@@ -94,4 +94,33 @@ test('keeps contest-specific documents, rubric and saved projects under their ow
     assert.equal(points.reduce((sum, item) => sum + item, 0), settings.layout ? 100 : 0);
   }
   assert.equal(documentLabels(getProfile('materials-national-57-2026')).report, '교육자료설명서');
+});
+
+test('treats a blank evidence form as empty even when only the unit is filled', () => {
+  assert.equal(blankMetric.unit, '');
+  assert.equal(evidenceEntered(blankEvidence), false);
+  assert.equal(evidenceEntered({ ...blankEvidence, metric: { ...blankMetric, unit: '점' } }), false);
+  assert.equal(evidenceEntered({ ...blankEvidence, metric: { ...blankMetric, before: '2' } }), true);
+  assert.equal(evidenceEntered({ ...blankEvidence, lessons: [{ id: 'l', date: '', activity: '', observation: '' }] }), false);
+  assert.equal(evidenceEntered({ ...blankEvidence, lessons: [{ id: 'l', date: '', activity: '가상', observation: '' }] }), true);
+});
+
+test('previews the same chapter titles the draft generator uses for every contest', () => {
+  for (const profile of profiles) {
+    const draft = localDraftProvider.generate(exampleResearch, blankEvidence, profile.id);
+    const titles = chapterTitles(profile.id);
+    assert.deepEqual(draft.plan.map(section => section.title), [...titles.plan]);
+    assert.deepEqual(draft.report.map(section => section.title), [...titles.report]);
+    for (const kind of ['plan', 'report'] as const) {
+      assert.deepEqual(Object.keys(sectionLinks[kind]), draft[kind].map(section => section.id));
+    }
+  }
+});
+
+test('links review criteria to sections and counts review states for the export summary', () => {
+  const digital = getProfile('digital-national-20-2026');
+  assert.deepEqual(criteriaForSection(digital.review.criteria, 'report', 'method').map(item => item.title), ['연구방법의 타당성']);
+  assert.deepEqual(criteriaForSection(digital.review.criteria, 'report', 'results').map(item => item.title), ['연구 결과의 효과성']);
+  const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
+  assert.deepEqual(reviewSummary(getProfile(blankProject.profileId).review.criteria, draft), { attention: 2, manual: 3, done: 0 });
 });

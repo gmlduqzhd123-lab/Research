@@ -1,6 +1,6 @@
-import { useId, type FormEvent, type ReactNode } from 'react';
-import { commonReviewStatuses, exportBlocker, researchTitle, summarizeMetric, type changedFields, type Draft, type Evidence, type Kind, type Lesson, type Metric, type Research, type Section } from './research';
-import { documentLabels, type ContestProfile } from './competition';
+import { useEffect, useId, useLayoutEffect, useRef, type FormEvent, type ReactNode } from 'react';
+import { chapterTitles, commonReviewStatuses, criteriaForSection, criterionTargets, evidenceEntered, exportBlocker, missingGuides, researchFieldLabels, researchTitle, reviewDone, reviewSummary, sectionLinks, summarizeMetric, textLength, type changedFields, type Draft, type Evidence, type Kind, type Lesson, type Metric, type Research, type Section } from './research';
+import { documentLabels, profiles, type ContestProfile, type ProfileId } from './competition';
 
 type FieldProps = { label: string; inputId?: string; error?: string; children: (id: string) => ReactNode; wide?: boolean; required?: boolean };
 
@@ -14,15 +14,10 @@ function Field({ label, inputId, error, children, wide, required }: FieldProps) 
   </div>;
 }
 
-function ProfileCard({ profile }: { profile: ContestProfile }) {
-  return <aside className="profile-card" aria-label="대회 기준">
-    <div className="profile-card-top"><span className="paper-icon" aria-hidden="true" /><span className="status-pill">{profile.pending.length ? '검토용 프로필' : '전국대회 프로필'}</span></div>
-    <h2 id="export-requirements" tabIndex={-1}>{profile.title}</h2>
-    <p className="profile-edition">{profile.edition}</p>
-    <div className="profile-rule" />
-    <h3>{profile.status}</h3>
-    <ProfileRules profile={profile} />
-  </aside>;
+export function profileStatus(profile: ContestProfile) {
+  if (!profile.pending.length) return { label: '요강 확인됨', tone: 'ok-chip' };
+  if (profile.requirements?.length) return { label: '일부 확인', tone: 'warn-chip' };
+  return { label: '원문 확인 대기', tone: 'warn-chip' };
 }
 
 function ProfileRules({ profile }: { profile: ContestProfile }) {
@@ -44,17 +39,72 @@ function ProfileRules({ profile }: { profile: ContestProfile }) {
   </div>;
 }
 
-export function ContestSummary({ profile }: { profile: ContestProfile }) {
-  return <div className="contest-summary">
-    <p>{profile.edition} · {profile.track}</p>
-    <details key={profile.id}>
+export type SavedState = Partial<Record<ProfileId, string>>;
+
+export function ContestBar({ profile, pickerOpen, disabled, saved, saveStatus, onTogglePicker, onSelect }: {
+  profile: ContestProfile;
+  pickerOpen: boolean;
+  disabled: boolean;
+  saved: SavedState;
+  saveStatus: ReactNode;
+  onTogglePicker: () => void;
+  onSelect: (id: ProfileId) => void;
+}) {
+  const status = profileStatus(profile);
+  return <section className="contest-bar" aria-label="대회 선택">
+    <div className="contest-current">
+      <div className="contest-name">
+        <span className="eyebrow">대회</span>
+        <strong>{profile.title}</strong>
+        <span className={status.tone}>{status.label}</span>
+      </div>
+      <div className="contest-tools">
+        {saveStatus}
+        <button type="button" className="button light" aria-expanded={pickerOpen} aria-controls="contest-picker" disabled={disabled} onClick={onTogglePicker}>{pickerOpen ? '닫기' : '대회 변경'}</button>
+      </div>
+    </div>
+    <p className="contest-edition">{profile.edition} · {profile.track}</p>
+    {pickerOpen && <div id="contest-picker" className="contest-picker">
+      <p>참가할 대회를 고르세요. 대회마다 작업이 이 브라우저에 따로 저장되므로, 다른 대회로 바꿔도 지금 작업은 남아 있습니다.</p>
+      <div className="contest-grid">{profiles.map(item => {
+        const itemStatus = profileStatus(item);
+        const current = item.id === profile.id;
+        return <button type="button" key={item.id} className="contest-card" aria-pressed={current} disabled={disabled} onClick={() => onSelect(item.id)}>
+          <span className="contest-card-top"><strong>{item.title}</strong>{current && <span className="current-mark">선택됨</span>}</span>
+          <small>{item.edition}</small>
+          <small>{item.track}</small>
+          <span className="contest-card-chips"><span className={itemStatus.tone}>{itemStatus.label}</span>{saved[item.id] && <span className="status-pill">{saved[item.id]}</span>}</span>
+        </button>;
+      })}</div>
+    </div>}
+    <details id="contest-details" className="contest-details" key={profile.id}>
       <summary><span>{profile.status}</span><span className="contest-summary-link">기준·출처 보기</span></summary>
       <div className="contest-summary-body">
-        <h3>{profile.title}</h3>
         <ProfileRules profile={profile} />
       </div>
     </details>
-  </div>;
+  </section>;
+}
+
+export function SetupGuide({ profile }: { profile: ContestProfile }) {
+  const titles = chapterTitles(profile.id as ProfileId);
+  const labels = documentLabels(profile);
+  return <aside className="subtle-card setup-guide" aria-label="작성 안내">
+    <h2>만들어질 문서 목차</h2>
+    <div className="chapter-preview">
+      {(['plan', 'report'] as const).map(kind => <div key={kind}>
+        <h3>{labels[kind]}</h3>
+        <ol>{titles[kind].map(title => <li key={title}>{title}</li>)}</ol>
+      </div>)}
+    </div>
+    <h2>입력 요령</h2>
+    <ul className="tip-list">
+      <li>학생 이름, 학교명처럼 사람을 알아볼 수 있는 정보는 적지 않습니다.</li>
+      <li>학생 실태는 수업에서 관찰한 행동으로 적으면 연구 질문이 구체적으로 만들어집니다.</li>
+      <li>인원·단원·기간이 아직 정해지지 않았으면 비워 두세요. 문서에 ‘미정’ 또는 ‘확정 필요’로 표시됩니다.</li>
+      <li>연구 결과는 이 단계에서 만들지 않습니다. 수업 후 실행·근거 단계에서 기록합니다.</li>
+    </ul>
+  </aside>;
 }
 
 export function ResearchForm({ profile, values, errors, onChange, onExample, onSubmit }: {
@@ -94,7 +144,7 @@ export function ResearchForm({ profile, values, errors, onChange, onExample, onS
   </form>;
 }
 
-export function EvidenceForm({ profile, evidence, hasDraft, inputsChanged, pending, saveLabel, confirmation, onChange, onApply, onSetup, onSection }: {
+export function EvidenceForm({ profile, evidence, hasDraft, inputsChanged, pending, saveLabel, confirmation, onChange, onApply, onSetup, onSection, onBackup }: {
   profile: ContestProfile;
   evidence: Evidence;
   hasDraft: boolean;
@@ -106,17 +156,26 @@ export function EvidenceForm({ profile, evidence, hasDraft, inputsChanged, pendi
   onApply: () => void;
   onSetup: () => void;
   onSection: (id: string) => void;
+  onBackup: () => void;
 }) {
   const updateLesson = (lessonId: string, key: keyof Omit<Lesson, 'id'>, value: string) => onChange({ ...evidence, lessons: evidence.lessons.map(lesson => lesson.id === lessonId ? { ...lesson, [key]: value } : lesson) });
   const metric = evidence.metric;
   const updateMetric = <K extends keyof Metric>(key: K, value: Metric[K]) => onChange({ ...evidence, metric: { ...metric, [key]: value } });
   const { comparable, validValues, difference } = summarizeMetric(metric);
+  const entered = evidenceEntered(evidence);
+  const saved = saveLabel === '저장됨' ? '기록 저장됨' : saveLabel === '백업 필요' ? '기록 백업 필요' : '기록 저장 중…';
+  const status = !hasDraft ? '보고서 반영 대기 · 초안 만들기 필요'
+    : inputsChanged ? '기본 정보의 변경 내용을 먼저 초안에 반영해 주세요.'
+    : pending ? `${saved} · 보고서 반영 대기`
+    : entered ? '현재 기록이 보고서에 반영되어 있습니다.'
+    : '아직 입력한 기록이 없습니다. 실행한 차시나 사전·사후 집계를 입력하면 보고서에 반영할 수 있습니다.';
   return <div className="stack">
     {confirmation && <section id="evidence-confirmation" tabIndex={-1} className="inline-note evidence-confirmation" aria-label="보고서 반영 완료">
       <p>{confirmation}</p>
       <div className="review-actions">
         <button type="button" className="button light" onClick={() => onSection('practice')}>실천 과정 보기</button>
         <button type="button" className="button light" onClick={() => onSection('results')}>결과·근거 보기</button>
+        <button type="button" className="text-button" onClick={onBackup}>작업 백업 내려받기</button>
       </div>
     </section>}
     <div className="two-column">
@@ -124,7 +183,7 @@ export function EvidenceForm({ profile, evidence, hasDraft, inputsChanged, pendi
       <section className="surface">
         <div className="card-heading"><div><h2>수업 실행 기록</h2><p>실제 운영한 차시의 활동과 관찰을 적어 주세요.</p></div>
           <button id="add-lesson" className="button light" disabled={evidence.lessons.length >= 40} onClick={() => onChange({ ...evidence, lessons: [...evidence.lessons, { id: crypto.randomUUID(), date: '', activity: '', observation: '' }] })}>+ 기록 추가</button></div>
-        {evidence.lessons.length === 0 && <div className="empty-box">등록한 실행 기록이 없습니다.</div>}
+        {evidence.lessons.length === 0 && <div className="empty-box">등록한 실행 기록이 없습니다. ‘+ 기록 추가’로 실제 운영한 차시를 적어 주세요.</div>}
         {evidence.lessons.map((lesson, index) => <div className="lesson" key={lesson.id}>
           <div className="lesson-head"><strong>기록 {index + 1}</strong><button type="button" className="text-button" aria-label={`기록 ${index + 1} 삭제`} onClick={() => onChange({ ...evidence, lessons: evidence.lessons.filter(item => item.id !== lesson.id) })}>삭제</button></div>
           <div className="field-grid">
@@ -144,12 +203,10 @@ export function EvidenceForm({ profile, evidence, hasDraft, inputsChanged, pendi
         <label className="check-field"><input type="checkbox" checked={metric.sameGroup} onChange={e => updateMetric('sameGroup', e.target.checked)} /> 같은 학생을 동일한 지표와 단위로 비교했습니다.</label>
         {metric.before && metric.after && <div className="inline-note" role="status">{comparable ? `사후 − 사전: ${difference! > 0 ? '+' : ''}${difference}${metric.unit.trim() === '%' ? '%p' : ` ${metric.unit}`}` : (validValues ? '비교 조건을 확인하기 전까지 변화량 해석을 보류합니다.' : '집계값과 단위를 확인해 주세요.')}</div>}
         <div className="evidence-actions">
-          <p role="status">
-            {!hasDraft ? '보고서 반영 대기 · 초안 만들기 필요' : pending ? `${saveLabel === '저장됨' ? '기록 저장됨' : saveLabel === '백업 필요' ? '기록 백업 필요' : '기록 저장 중…'} · 보고서 반영 대기` : '현재 기록이 보고서에 반영되어 있습니다.'}
-          </p>
+          <p role="status">{status}</p>
           {!hasDraft || inputsChanged
             ? <button className="button light" type="button" onClick={onSetup}>{hasDraft ? '기본 정보 반영하러 가기' : '초안 만들러 가기'}</button>
-            : <button id="apply-evidence" className="button primary" type="button" onClick={onApply}>보고서에 기록 반영 <span aria-hidden="true">→</span></button>}
+            : <button id="apply-evidence" className="button primary" type="button" disabled={!pending} onClick={onApply}>{pending || !entered ? <>보고서에 기록 반영 <span aria-hidden="true">→</span></> : '반영 완료'}</button>}
         </div>
       </section>
     </div>
@@ -163,23 +220,82 @@ export function DocumentTable({ table }: { table: NonNullable<Section['table']> 
     <tbody>{table.rows.map((cells, r) => <tr key={r}>{cells.map((cell, i) => <td key={i}>{cell}</td>)}</tr>)}</tbody></table></div>;
 }
 
-export function DraftEditor({ profile, draft, kind, sectionId, onKind, onSelect, onEdit, onRevert }: {
+function AutoTextarea({ value, onChange, ...props }: { id: string; value: string; maxLength: number; onChange: (value: string) => void; 'aria-describedby'?: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    element.style.height = 'auto';
+    element.style.height = `${Math.max(element.scrollHeight + 2, 180)}px`;
+  }, [value]);
+  return <textarea ref={ref} rows={8} value={value} onChange={event => onChange(event.target.value)} {...props} />;
+}
+
+const basisText = {
+  plan: '계획 단계 문안입니다. 실제 결과가 아니라 예정한 내용과 예상 효과로 씁니다.',
+  inputs: '연구 정보에서 만든 문안입니다.',
+  evidence: '실행·근거 기록에서 만든 문안입니다. 기록을 바꾸면 이 절의 표가 갱신됩니다.',
+  teacher: '교사가 직접 채우는 절입니다.',
+} as const;
+
+function SectionGuide({ profile, draft, kind, section, onSetup, onEvidence }: {
+  profile: ContestProfile; draft: Draft; kind: Kind; section: Section;
+  onSetup: () => void; onEvidence: () => void;
+}) {
+  const links = sectionLinks[kind][section.id];
+  const criteria = criteriaForSection(profile.review.criteria, kind, section.id);
+  const statuses: Record<string, string> = commonReviewStatuses(draft);
+  const lessons = draft.evidence.lessons.filter(lesson => lesson.activity.trim());
+  const metric = draft.evidence.metric;
+  const metricStats = summarizeMetric(metric);
+  return <aside className="section-guide" aria-label="이 절의 기준과 근거">
+    <h3>이 절의 기준과 근거</h3>
+    {links && <p className="guide-basis">{basisText[links.basis]}</p>}
+    {section.missing && <div className="guide-block guide-missing">
+      <h4>보완할 내용</h4>
+      <p>{missingGuides[section.id] ?? '입력이 비어 있는 항목을 확인해 주세요.'}</p>
+      {(links?.lessons || links?.metric) && <button type="button" className="text-button" onClick={onEvidence}>실행·근거 입력하기</button>}
+    </div>}
+    <div className="guide-block">
+      <h4>관련 심사 항목</h4>
+      {criteria.length ? <ul>{criteria.map((item, index) => {
+        const status = statuses[item.id] ?? '직접 확인';
+        return <li key={`${item.id}-${index}`}><span className="guide-criterion"><strong>{item.title}{item.points ? ` · ${item.points}점` : ''}</strong><span className={reviewDone(status) ? 'ok-chip' : 'warn-chip'}>{status}</span></span><small>{item[kind]}</small></li>;
+      })}</ul> : <p>이 절과 직접 연결된 심사 항목은 없습니다.</p>}
+      <small className="guide-source">{profile.review.citation}</small>
+    </div>
+    {links && (links.inputs.length > 0 || links.lessons || links.metric) && <div className="guide-block">
+      <h4>연결된 입력</h4>
+      <dl>
+        {links.inputs.map(key => <div key={key}><dt>{researchFieldLabels[key]}</dt><dd>{draft.inputs[key].trim() ? (key === 'grade' ? `초등 ${draft.inputs[key]}학년` : draft.inputs[key]) : <em>미입력</em>}</dd></div>)}
+        {links.lessons && <div><dt>실행 기록</dt><dd>{lessons.length ? `${lessons.length}건` : <em>없음</em>}</dd></div>}
+        {links.metric && <div><dt>사전·사후 집계</dt><dd>{metricStats.comparable ? `${metric.label} · 비교 가능` : metric.label.trim() ? `${metric.label} · 비교 조건 확인 필요` : <em>없음</em>}</dd></div>}
+      </dl>
+      {links.inputs.length > 0 && <button type="button" className="text-button" onClick={onSetup}>연구 정보 수정</button>}
+      {(links.lessons || links.metric) && !section.missing && <button type="button" className="text-button" onClick={onEvidence}>실행·근거 수정</button>}
+    </div>}
+  </aside>;
+}
+
+export function DraftEditor({ profile, draft, kind, sectionId, onKind, onSelect, onEdit, onRevert, onSetup, onEvidence }: {
   profile: ContestProfile;
   draft: Draft; kind: Kind; sectionId: string;
   onKind: (kind: Kind) => void; onSelect: (id: string) => void;
   onEdit: (sectionId: string, value: string) => void; onRevert: (sectionId: string) => void;
+  onSetup: () => void; onEvidence: () => void;
 }) {
   const sections = draft[kind];
   const kindLabels = documentLabels(profile);
   const section = sections.find(item => item.id === sectionId) ?? sections[0];
   const activeIndex = sections.indexOf(section);
+  const missingCount = sections.filter(item => item.missing).length;
   return <section className="surface draft-workspace">
     <div className="card-heading"><h2>{researchTitle(draft.inputs)}</h2></div>
     <div className="kind-switch" aria-label="문서 종류">{(['plan', 'report'] as const).map(value => <button key={value} type="button" aria-pressed={value === kind} onClick={() => onKind(value)}>{kindLabels[value]}</button>)}</div>
     <div className="mobile-outline">
       <label htmlFor="current-section">현재 절</label>
       <select id="current-section" value={section.id} onChange={event => onSelect(event.target.value)}>
-        {sections.map((item, i) => <option value={item.id} key={item.id}>{i + 1}. {item.title}{item.missing ? ' · 보완 필요' : ''}</option>)}
+        {sections.map((item, i) => <option value={item.id} key={item.id}>{i + 1}. {item.title}{item.missing ? ' · 보완 필요' : ''}{item.edited ? ' · 직접 편집' : ''}</option>)}
       </select>
       <div className="section-pagination">
         <button type="button" className="text-button" disabled={activeIndex === 0} onClick={() => onSelect(sections[activeIndex - 1].id)}><span aria-hidden="true">‹ </span>이전 절</button>
@@ -187,76 +303,81 @@ export function DraftEditor({ profile, draft, kind, sectionId, onKind, onSelect,
       </div>
     </div>
     <div className="draft-grid">
-      <nav className="outline" aria-label={`${kindLabels[kind]} 목차`}><h3>목차</h3>{sections.map((item, i) => <button type="button" key={item.id} aria-current={item.id === section.id ? 'true' : undefined} onClick={() => onSelect(item.id)}><span>{i + 1}</span><span>{item.title}</span>{item.missing && <i className="outline-dot" aria-label="보완 필요" />}</button>)}</nav>
+      <nav className="outline" aria-label={`${kindLabels[kind]} 목차`}><h3>목차{missingCount > 0 && <span> · 보완 {missingCount}</span>}</h3>
+        {sections.map((item, i) => <button type="button" key={item.id} aria-current={item.id === section.id ? 'true' : undefined} onClick={() => onSelect(item.id)}>
+          <span>{i + 1}</span><span>{item.title}</span>
+          <span className="outline-marks">{item.edited && <i className="outline-edit" aria-label="직접 편집함" title="직접 편집함">✎</i>}{item.missing && <i className="outline-dot" aria-label="보완 필요" title="보완 필요" />}</span>
+        </button>)}
+        <p className="outline-legend"><span><i className="outline-dot" aria-hidden="true" /> 보완 필요</span><span><i className="outline-edit" aria-hidden="true">✎</i> 직접 편집</span></p>
+      </nav>
       <article className="editor-pane">
-        <div className="section-heading"><h3 id="editor-section" tabIndex={-1}>{activeIndex + 1}. {section.title}</h3>{section.missing && <span className="warn-chip">보완 필요</span>}</div>
+        <div className="section-heading"><h3 id="editor-section" tabIndex={-1}>{activeIndex + 1}. {section.title}</h3>{section.missing && <span className="warn-chip">보완 필요</span>}{section.edited && <span className="status-pill">직접 편집</span>}</div>
         <label className="sr-only" htmlFor="document-content">{section.title} 본문</label>
-        <textarea id="document-content" rows={8} maxLength={3200} value={section.paragraphs.join('\n\n')} onChange={e => onEdit(section.id, e.target.value)} />
+        <AutoTextarea id="document-content" maxLength={3200} value={section.paragraphs.join('\n\n')} aria-describedby="section-count" onChange={value => onEdit(section.id, value)} />
+        <p className="editor-meta" id="section-count">이 절 {textLength(section.paragraphs).toLocaleString('ko-KR')}자 · {kindLabels[kind]} 본문 {sections.reduce((sum, item) => sum + textLength(item.paragraphs), 0).toLocaleString('ko-KR')}자 <span>(공백·표 제외)</span></p>
         {section.table && <DocumentTable table={section.table} />}
-        {section.edited && <div className="editor-actions"><span>교사 편집 중</span><button type="button" className="text-button" onClick={() => onRevert(section.id)}>자동 문안으로 되돌리기</button></div>}
+        {section.edited && <div className="editor-actions"><span>교사가 편집한 문장은 초안을 다시 만들어도 유지됩니다.</span><button type="button" className="text-button" onClick={() => onRevert(section.id)}>자동 문안으로 되돌리기</button></div>}
       </article>
+      <SectionGuide profile={profile} draft={draft} kind={kind} section={section} onSetup={onSetup} onEvidence={onEvidence} />
     </div>
   </section>;
 }
 
-const reviewSections: Record<string, readonly [string, string]> = {
-  practice: ['schedule', 'practice'], method: ['measure', 'results'],
-  originality: ['question', 'overview'], sources: ['design', 'appendix'],
-  transfer: ['expected', 'conclusion'], purpose: ['question', 'overview'],
-  production: ['design', 'method'], content: ['design', 'method'],
-  theme: ['question', 'overview'],
-};
-
-export function ExportPanel({ profile, draft, changes, busy, onDownload, onSetup, onEvidence, onSection }: {
+export function ExportPanel({ profile, draft, changes, busy, lastBackup, onDownload, onBackup, onSetup, onEvidence, onSection, onShowRules }: {
   profile: ContestProfile;
   draft: Draft;
   changes: ReturnType<typeof changedFields>;
   busy: Kind | null;
+  lastBackup: string;
   onDownload: (kind: Kind) => void;
+  onBackup: () => void;
   onSetup: () => void;
   onEvidence: (target: 'practice' | 'method' | 'apply') => void;
   onSection: (kind: Kind, id: string) => void;
+  onShowRules: () => void;
 }) {
-  const statuses = commonReviewStatuses(draft);
+  const statuses: Record<string, string> = commonReviewStatuses(draft);
   const labels = documentLabels(profile);
+  const summary = reviewSummary(profile.review.criteria, draft);
+  const summaryText = summary.attention
+    ? `보완이 필요한 항목이 ${summary.attention}개 있습니다. 내려받은 뒤 한글에서 고쳐도 되지만, 아래 항목을 먼저 확인하면 다시 고칠 일이 줄어듭니다.`
+    : `자동 점검 항목은 입력되었습니다. 직접 확인 ${summary.manual}개를 살펴본 뒤 내려받으세요.`;
   return <div className="stack">
+    <section className="surface export-ready" aria-labelledby="export-ready-heading">
+      <div className="card-heading"><div><h2 id="export-ready-heading">출력 준비 상태</h2><p>{summaryText}</p></div></div>
+      <div className="review-summary" aria-label="출력 전 확인 요약">
+        <span className={summary.attention ? 'warn-chip' : 'ok-chip'}>보완 필요 {summary.attention}</span>
+        <span className="status-pill">직접 확인 {summary.manual}</span>
+        <span className="ok-chip">입력됨 {summary.done}</span>
+        <a href="#review-list" className="text-button" onClick={event => { event.preventDefault(); document.getElementById('review-heading')?.focus(); document.getElementById('review-list')?.scrollIntoView({ block: 'start' }); }}>확인 항목 보기</a>
+      </div>
+      <h3 className="download-heading">편집용 HWPX <small>한글에서 이어서 편집할 수 있습니다.</small></h3>
+      <div className="download-grid">{(['plan', 'report'] as const).map(kind => {
+        const blocker = exportBlocker(kind, changes);
+        return <div className="download-item" key={kind}>
+          <button className="download-button" disabled={Boolean(busy) || Boolean(blocker)} onClick={() => onDownload(kind)}>
+            <span className="download-icon" aria-hidden="true">↓</span>
+            <span><strong>{labels[kind]} 다운로드</strong><small>{busy === kind ? '파일 만드는 중…' : blocker === 'inputs' ? '기본 정보 반영 필요' : blocker === 'evidence' ? '실행 기록 반영 필요' : summary.attention ? `검토용 초안 · 보완 ${summary.attention}건 남음` : '다운로드 가능 · 검토용 초안'}</small></span>
+          </button>
+        </div>;
+      })}</div>
+      {changes.inputs && <button type="button" className="button light export-action" onClick={onSetup}>기본 정보 반영하러 가기</button>}
+      {!changes.inputs && changes.evidence && <button type="button" className="button light export-action" onClick={() => onEvidence('apply')}>실행 기록 반영하러 가기</button>}
+      <div className="backup-row"><span>작업 백업(JSON) · 마지막 백업 {lastBackup}</span><button type="button" className="text-button" onClick={onBackup}>백업 내려받기</button></div>
+    </section>
     <div className="two-column">
-      <section className="surface">
-        <div className="card-heading"><div><h2>편집용 HWPX</h2><p>한글에서 이어서 편집할 수 있습니다.</p></div></div>
-        <div className="download-grid">{(['plan', 'report'] as const).map(kind => {
-          const blocker = exportBlocker(kind, changes);
-          return <div className="download-item" key={kind}>
-            <button className="download-button" disabled={Boolean(busy) || Boolean(blocker)} onClick={() => onDownload(kind)}>
-              <span className="download-icon" aria-hidden="true">↓</span>
-              <span><strong>{labels[kind]} 다운로드</strong><small>{busy === kind ? '파일 만드는 중…' : blocker === 'inputs' ? '기본 정보 반영 필요' : blocker === 'evidence' ? '실행 기록 반영 필요' : '다운로드 가능 · 검토용 초안'}</small></span>
-            </button>
-          </div>;
-        })}</div>
-        {changes.inputs && <button type="button" className="button light export-action" onClick={onSetup}>기본 정보 반영하러 가기</button>}
-        {!changes.inputs && changes.evidence && <button type="button" className="button light export-action" onClick={() => onEvidence('apply')}>실행 기록 반영하러 가기</button>}
-      </section>
-      <section className="subtle-card submission-card">
-        <h2>공식 제출 요건</h2>
-        <p>{profile.status}</p>
-        <p>{profile.submissionStatus}</p>
-        <button type="button" className="button light export-action" onClick={() => document.getElementById('export-requirements')?.focus()}>제출 조건·원문 보기</button>
-      </section>
-    </div>
-    <div className="two-column">
-      <section className="surface">
-        <div className="card-heading"><div><h2>출력 전 확인</h2><p>{profile.review.title}</p></div></div>
+      <section className="surface" id="review-list">
+        <div className="card-heading"><div><h2 id="review-heading" tabIndex={-1}>출력 전 확인</h2><p>{profile.review.title}</p></div></div>
         <ul className="review-list">
           {profile.review.criteria.map((item, index) => {
-            const status = statuses[item.id as keyof typeof statuses] ?? '직접 확인';
-            const hasEvidence = status === '기록 입력됨' || status === '비교 조건 입력됨';
-            const sections = reviewSections[item.id];
-            const reportId = item.reportSection ?? sections?.[1];
+            const status = statuses[item.id] ?? '직접 확인';
+            const targets = criterionTargets(item);
             return <li key={index}>
-              <div className="review-heading"><strong>{item.title}{item.points ? ` · ${item.points}점` : ''}</strong><span className={hasEvidence ? 'ok-chip' : 'warn-chip'}>{status}</span></div>
+              <div className="review-heading"><strong>{item.title}{item.points ? ` · ${item.points}점` : ''}</strong><span className={reviewDone(status) ? 'ok-chip' : 'warn-chip'}>{status}</span></div>
               <small>계획서 · {item.plan}</small><small>보고서 · {item.report}</small>
               <div className="review-actions">
-                {sections && <button type="button" className="text-button" onClick={() => onSection('plan', sections[0])}>계획서 {draft.plan.find(section => section.id === sections[0])?.title} 열기</button>}
-                {reportId && <button type="button" className="text-button" onClick={() => onSection('report', reportId)}>보고서 {draft.report.find(section => section.id === reportId)?.title} 열기</button>}
+                {targets.plan && <button type="button" className="text-button" onClick={() => onSection('plan', targets.plan!)}>계획서 {draft.plan.find(section => section.id === targets.plan)?.title} 열기</button>}
+                {targets.report && <button type="button" className="text-button" onClick={() => onSection('report', targets.report!)}>보고서 {draft.report.find(section => section.id === targets.report)?.title} 열기</button>}
                 {status === '보완 필요' && item.id === 'practice' && <button type="button" className="text-button" onClick={() => onEvidence('practice')}>실행 기록 보완</button>}
                 {status === '보완 필요' && item.id === 'method' && <button type="button" className="text-button" onClick={() => onEvidence('method')}>비교 조건 보완</button>}
               </div>
@@ -269,7 +390,37 @@ export function ExportPanel({ profile, draft, changes, busy, onDownload, onSetup
           </li>
         </ul>
       </section>
-      <ProfileCard profile={profile} />
+      <aside className="subtle-card submission-card">
+        <span className={profileStatus(profile).tone}>{profileStatus(profile).label}</span>
+        <h2>공식 제출 요건</h2>
+        <p>{profile.status}</p>
+        <p>{profile.submissionStatus}</p>
+        {profile.exportChecks && <ul>{profile.exportChecks.map(item => <li key={item}>{item}</li>)}</ul>}
+        <button type="button" className="button light export-action" onClick={onShowRules}>제출 조건·원문 보기</button>
+      </aside>
     </div>
   </div>;
+}
+
+export type ConfirmRequest = { title: string; message?: string; confirmLabel: string; danger?: boolean };
+
+export function ConfirmDialog({ request, onClose }: { request: ConfirmRequest | null; onClose: (ok: boolean) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (request && !dialog.open) dialog.showModal();
+    if (!request && dialog.open) dialog.close();
+  }, [request]);
+  return <dialog ref={ref} className="confirm-dialog" aria-labelledby="confirm-title" aria-describedby={request?.message ? 'confirm-message' : undefined}
+    onCancel={event => { event.preventDefault(); onClose(false); }}>
+    {request && <form method="dialog" onSubmit={event => { event.preventDefault(); onClose(true); }}>
+      <h2 id="confirm-title">{request.title}</h2>
+      {request.message && <p id="confirm-message">{request.message}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="button light" autoFocus onClick={() => onClose(false)}>취소</button>
+        <button type="submit" className={`button ${request.danger ? 'danger' : 'primary'}`}>{request.confirmLabel}</button>
+      </div>
+    </form>}
+  </dialog>;
 }

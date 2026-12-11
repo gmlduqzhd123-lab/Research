@@ -30,7 +30,7 @@ export type Project = { version: 1; profileId: ProfileId; inputs: Research; evid
 
 export const kindLabels: Record<Kind, string> = { plan: '연구계획서', report: '연구보고서' };
 export const blankResearch: Research = { title: '', subject: '', grade: '', count: '', baseline: '', goal: '', unit: '', period: '' };
-export const blankMetric: Metric = { label: '', unit: '점', before: '', beforeN: '', after: '', afterN: '', sameGroup: false };
+export const blankMetric: Metric = { label: '', unit: '', before: '', beforeN: '', after: '', afterN: '', sameGroup: false };
 export const blankEvidence: Evidence = { lessons: [], metric: blankMetric };
 export const newProject = (profileId: ProfileId): Project => ({ version: 1, profileId, inputs: blankResearch, evidence: blankEvidence, draft: null });
 export const blankProject = newProject(profile.id);
@@ -254,3 +254,87 @@ export function commonReviewStatuses(draft: Draft) {
 }
 
 export const evidenceIds = new Set(['practice', 'results', 'conclusion']);
+
+export const defaultChapters = {
+  plan: ['연구의 필요성', '연구 목적과 질문', '연구 대상과 설계', '수업 실천 과제와 일정', '검증 계획', '예상 효과'],
+  report: ['연구 배경과 목적', '연구 설계와 방법', '실제 수업 운영', '검증과 결과', '결론과 제언', '참고 자료와 부록'],
+} as const;
+
+export function chapterTitles(profileId: ProfileId): Record<Kind, readonly string[]> {
+  const documents = getProfile(profileId).documents;
+  return { plan: documents?.plan ?? defaultChapters.plan, report: documents?.report ?? defaultChapters.report };
+}
+
+/** True when the teacher typed any lesson or measurement value. The unit alone does not count. */
+export function evidenceEntered(evidence: Evidence) {
+  const metric = evidence.metric;
+  return evidence.lessons.some(lesson => Boolean(tidy(lesson.date) || tidy(lesson.activity) || tidy(lesson.observation)))
+    || [metric.label, metric.before, metric.beforeN, metric.after, metric.afterN].some(value => Boolean(tidy(value)))
+    || metric.sameGroup;
+}
+
+/** Plan and report sections that each review criterion points to. */
+export const criterionSections: Record<string, readonly [string, string]> = {
+  practice: ['schedule', 'practice'], method: ['measure', 'results'],
+  originality: ['question', 'overview'], sources: ['design', 'appendix'],
+  transfer: ['expected', 'conclusion'], purpose: ['question', 'overview'],
+  production: ['design', 'method'], content: ['design', 'method'],
+  theme: ['question', 'overview'],
+};
+
+type CriterionLike = { id: string; reportSection?: string };
+export function criterionTargets(item: CriterionLike) {
+  const sections = criterionSections[item.id];
+  return { plan: sections?.[0], report: item.reportSection ?? sections?.[1] };
+}
+
+export function criteriaForSection<T extends CriterionLike>(criteria: readonly T[], kind: Kind, sectionId: string) {
+  return criteria.filter(item => criterionTargets(item)[kind] === sectionId);
+}
+
+export const reviewDone = (status: string) => status === '기록 입력됨' || status === '비교 조건 입력됨';
+
+export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft) {
+  const statuses: Record<string, string> = commonReviewStatuses(draft);
+  // The identity check is always a manual item.
+  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), '직접 확인'];
+  return {
+    attention: list.filter(status => status === '보완 필요').length,
+    manual: list.filter(status => status === '직접 확인').length,
+    done: list.filter(reviewDone).length,
+  };
+}
+
+type SectionLinks = { inputs: readonly (keyof Research)[]; lessons?: boolean; metric?: boolean; basis: 'plan' | 'inputs' | 'evidence' | 'teacher' };
+const contextFields = ['subject', 'grade', 'count', 'unit', 'period'] as const;
+export const sectionLinks: Record<Kind, Record<string, SectionLinks>> = {
+  plan: {
+    need: { inputs: ['baseline'], basis: 'plan' },
+    question: { inputs: ['goal'], basis: 'plan' },
+    design: { inputs: contextFields, basis: 'plan' },
+    schedule: { inputs: ['subject', 'unit', 'period'], basis: 'plan' },
+    measure: { inputs: ['goal'], basis: 'plan' },
+    expected: { inputs: ['goal'], basis: 'plan' },
+  },
+  report: {
+    overview: { inputs: ['baseline', 'goal'], basis: 'inputs' },
+    method: { inputs: contextFields, basis: 'inputs' },
+    practice: { inputs: [], lessons: true, basis: 'evidence' },
+    results: { inputs: [], metric: true, basis: 'evidence' },
+    conclusion: { inputs: [], lessons: true, metric: true, basis: 'evidence' },
+    appendix: { inputs: [], basis: 'teacher' },
+  },
+};
+
+export const missingGuides: Record<string, string> = {
+  practice: '실행 기록에 실행일, 수업 활동, 관찰 내용을 입력한 뒤 보고서에 반영합니다.',
+  results: '측정 지표, 단위, 사전·사후 값과 유효 인원을 입력하고 같은 학생을 비교했는지 확인합니다.',
+  conclusion: '실행 기록과 비교 가능한 사전·사후 집계가 모두 있어야 결론 문안을 만듭니다.',
+  appendix: '실제 사용한 문헌과 자료의 출처, 익명화한 수업 자료의 위치를 직접 적습니다.',
+};
+
+export const researchFieldLabels: Record<keyof Research, string> = {
+  title: '연구 제목', subject: '교과·영역', grade: '학년', count: '인원', baseline: '학생 실태', goal: '개선 목표', unit: '단원', period: '운영 기간',
+};
+
+export const textLength = (paragraphs: readonly string[]) => paragraphs.join('').replace(/\s/g, '').length;
