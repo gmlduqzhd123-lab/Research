@@ -185,3 +185,109 @@ test('문서를 미리 보고 인쇄 화면에는 본문만 남긴다', async ({
   await expect(preview).toHaveCount(0);
   await expect(page).not.toHaveTitle(/보고서$/);
 });
+
+test('지운 기록을 되돌리고, 차시 현황은 완성한 기록만 완료로 센다', async ({ page }) => {
+  await startContest(page, '수업혁신사례연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /실행·근거/);
+  await page.getByRole('button', { name: '+ 기록 추가' }).click();
+  await expect(page.locator('.plan-coverage')).toContainText('작성 중 · 1차시 출발점 확인');
+  await page.locator('#lesson-0-date').fill('2026-05-01');
+  await page.locator('#lesson-0-activity').fill('출발점 과제');
+  await page.locator('#lesson-0-observation').fill('근거 없이 답한 모둠이 많았다.');
+  await expect(page.locator('.plan-coverage .ok-chip')).toHaveText('✓ 1차시 출발점 확인');
+  await page.getByRole('button', { name: '기록 1 삭제' }).click();
+  await expect(page.locator('#lesson-0-activity')).toHaveCount(0);
+  await expect(page.locator('.undo-toast')).toContainText('기록 1을 삭제했습니다.');
+  await expect(page.locator('.undo-toast').getByRole('button', { name: '되돌리기' })).toBeFocused();
+  await page.locator('.undo-toast').getByRole('button', { name: '되돌리기' }).click();
+  await expect(page.locator('#lesson-0-activity')).toHaveValue('출발점 과제');
+  await expect(page.locator('.undo-toast')).toBeEmpty();
+  await page.getByRole('button', { name: '+ 지표 추가' }).click();
+  await page.locator('#metric-0-label').fill('설명 점수');
+  await page.getByRole('button', { name: '지표 1 삭제' }).click();
+  await page.locator('#lesson-0-activity').fill('출발점 과제 2');
+  await expect(page.locator('.undo-toast')).toBeEmpty();
+  await expect(page.locator('#metric-0-label')).toHaveCount(0);
+});
+
+test('주의 항목은 식별 정보 아님으로 표시하고, 보고서의 계획 표현과 분량을 점검한다', async ({ page }) => {
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await page.locator('#document-content').fill('광주 지역 학급에서 관찰했다.');
+  await page.getByRole('button', { name: '연구보고서' }).click();
+  await page.locator('nav[aria-label$="목차"]').getByRole('button', { name: /^5/ }).click();
+  await page.locator('#document-content').fill('다음 학기에도 적용할 예정이다.');
+  await expect(page.locator('#section-count')).toContainText('/ 50쪽 이내');
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('.page-estimate')).toContainText('연구보고서 분량 추정 약');
+  const wording = page.locator('#wording-check');
+  await expect(wording).toContainText('보완 필요');
+  await expect(wording.locator('mark')).toHaveText('예정이다');
+  const identity = page.locator('#identity-check');
+  await expect(identity.locator('.finding-list li')).toHaveCount(1);
+  await identity.getByRole('button', { name: '‘광주’ 식별 정보 아님으로 표시' }).click();
+  await expect(identity.locator('.finding-list li')).toHaveCount(0);
+  await expect(identity).toContainText('식별 정보 아님’으로 표시한 표현 1건');
+  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+  await page.reload();
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#identity-check .finding-list li')).toHaveCount(0);
+  await page.locator('#identity-check').getByRole('button', { name: '다시 점검' }).click();
+  await expect(page.locator('#identity-check .finding-list li')).toHaveCount(1);
+});
+
+test('버전 기록에서 바뀐 문단을 나란히 비교한다', async ({ page }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await recordEvidence(page);
+  await page.getByRole('button', { name: '실천 과정 보기' }).click();
+  await page.getByRole('button', { name: /버전 기록 1/ }).click();
+  await page.locator('.version-list').getByRole('button', { name: '비교' }).click();
+  const compare = page.locator('.version-compare');
+  await expect(compare.locator('h3').first()).toContainText('연구보고서');
+  await expect(compare.locator('.diff-added').first()).toBeVisible();
+  await page.locator('.version-list').getByRole('button', { name: '비교 닫기' }).click();
+  await expect(compare).toHaveCount(0);
+});
+
+test('한 대회에서 프로젝트를 여러 개 만들고, 이름을 바꾸고, 복제하고, 지운다', async ({ page }) => {
+  const menu = () => page.getByRole('button', { name: /^프로젝트/ }).click();
+  const list = page.getByRole('group', { name: '전국교육자료전 프로젝트' });
+  await startContest(page, '전국교육자료전');
+  await makeExampleDraft(page);
+  await menu();
+  await page.getByLabel('프로젝트 이름').fill('분수 자료');
+  await page.getByRole('button', { name: '+ 새 프로젝트' }).click();
+  await expect(page.getByText('새 프로젝트를 만들었습니다')).toBeVisible();
+  await expect(page.getByLabel('교과·영역')).toHaveValue('');
+  await page.getByLabel('교과·영역').fill('사회');
+  await expect(page.locator('.contest-project')).toContainText('2개 중 하나');
+  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+
+  await page.reload();
+  await expect(page.getByLabel('교과·영역')).toHaveValue('사회');
+  await menu();
+  await expect(list.getByRole('button')).toHaveCount(2);
+  await list.getByRole('button', { name: /분수 자료/ }).click();
+  await expect(page.getByText('‘분수 자료’ 프로젝트를 열었습니다.')).toBeVisible();
+  await expect(page.locator('#document-content')).toBeVisible();
+
+  await menu();
+  await page.getByRole('button', { name: '지금 프로젝트 복제' }).click();
+  await expect(page.locator('.contest-project')).toContainText('분수 자료 복사본');
+  await expect(page.locator('.contest-project')).toContainText('3개 중 하나');
+  await expect(page.locator('#document-content')).toBeVisible();
+
+  await menu();
+  await page.getByRole('button', { name: '프로젝트 삭제' }).click();
+  await page.locator('dialog').getByRole('button', { name: '삭제' }).click();
+  await expect(page.getByText('프로젝트를 삭제했습니다.')).toBeVisible();
+  await menu();
+  await expect(list.getByRole('button')).toHaveCount(2);
+  await expect(list).not.toContainText('복사본');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: '대회 변경' }).click();
+  await expect(page.locator('.contest-card', { hasText: '전국교육자료전' })).toContainText('프로젝트 2개');
+});

@@ -31,6 +31,9 @@ function looksLikeName(word: string) {
   return surnames.has(word[0]) && !modifierEndings.has(word.at(-1)!) && !notNames.has(word);
 }
 
+/** Identifies a finding for the teacher's ‘not identifying’ mark; the same wording anywhere shares it. */
+export const findingKey = (finding: Pick<Finding, 'type' | 'match'>) => `${finding.type}|${finding.match}`;
+
 type Rule = { type: string; level: FindingLevel; pattern: RegExp; accept?: (match: RegExpExecArray) => string | null };
 const rules: Rule[] = [
   { type: '전화번호', level: 'high', pattern: /(?<!\d)(?:01[016789]|02|0[3-6][1-5]|070)[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)/g },

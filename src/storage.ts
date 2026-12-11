@@ -1,9 +1,17 @@
 import { getProfile, isProfileId, profile, type ProfileId } from './competition';
 import { blankLesson, blankMetric, historyLimit, metricLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type Research } from './research';
 
-export type Snapshot = { revision: number; project: Project };
+export type Snapshot = { revision: number; project: Project; savedAt?: string };
 const databaseName = 'elementary-research-studio-v1';
-const keyForProfile = (id: ProfileId) => id === profile.id ? 'current' : id;
+
+/**
+ * Each project is stored under a slot key. A contest's first project keeps the key earlier versions
+ * used, so saved work opens without migration; further projects add `#id` to the contest id.
+ */
+export const defaultSlot = (id: ProfileId) => id === profile.id ? 'current' : id;
+export const newSlot = (id: ProfileId, suffix: string) => `${id}#${suffix}`;
+export const slotBelongsTo = (slot: string, id: ProfileId) => slot === defaultSlot(id) || slot.startsWith(`${id}#`);
+export const projectLimit = 10;
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -16,11 +24,11 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-export async function loadProject(id: ProfileId = profile.id): Promise<Snapshot | null> {
+export async function loadProject(id: ProfileId = profile.id, slot = defaultSlot(id)): Promise<Snapshot | null> {
   const db = await openDatabase();
   try {
     return await new Promise((resolve, reject) => {
-      const request = db.transaction('project', 'readonly').objectStore('project').get(keyForProfile(id));
+      const request = db.transaction('project', 'readonly').objectStore('project').get(slot);
       request.onsuccess = () => {
         try {
           const value = request.result;
@@ -28,7 +36,7 @@ export async function loadProject(id: ProfileId = profile.id): Promise<Snapshot 
           if (!Number.isSafeInteger(value.revision) || value.revision < 0) throw new Error('저장 기록을 읽을 수 없습니다.');
           const project = parseBackup(JSON.stringify(value.project));
           if (project.profileId !== id) throw new Error('저장한 프로젝트의 대회가 일치하지 않습니다.');
-          resolve({ revision: value.revision, project });
+          resolve({ revision: value.revision, project, savedAt: typeof value.savedAt === 'string' ? value.savedAt : undefined });
         } catch (error) { reject(error); }
       };
       request.onerror = () => reject(request.error);
@@ -38,13 +46,13 @@ export async function loadProject(id: ProfileId = profile.id): Promise<Snapshot 
 
 export class StorageConflict extends Error {}
 
-export async function saveProject(project: Project, revision: number): Promise<number> {
+export async function saveProject(project: Project, revision: number, slot = defaultSlot(project.profileId)): Promise<number> {
   const db = await openDatabase();
   try {
     return await new Promise((resolve, reject) => {
       const transaction = db.transaction('project', 'readwrite');
       const store = transaction.objectStore('project');
-      const key = keyForProfile(project.profileId);
+      const key = slot;
       const request = store.get(key);
       const next = revision + 1;
       let conflict = false;
@@ -54,10 +62,50 @@ export async function saveProject(project: Project, revision: number): Promise<n
           transaction.abort();
           return;
         }
-        store.put({ revision: next, project } satisfies Snapshot, key);
+        store.put({ revision: next, project, savedAt: new Date().toISOString() } satisfies Snapshot, key);
       };
       transaction.oncomplete = () => resolve(next);
       transaction.onabort = () => reject(conflict ? new StorageConflict('다른 탭의 저장과 충돌했습니다.') : transaction.error);
+      transaction.onerror = () => reject(transaction.error);
+    });
+  } finally { db.close(); }
+}
+
+export type SavedProject = { slot: string; project: Project; savedAt?: string };
+
+/** Every readable project of one contest, the first project first and the rest newest first. */
+export async function listProjects(id: ProfileId): Promise<SavedProject[]> {
+  const db = await openDatabase();
+  try {
+    const entries = await new Promise<SavedProject[]>((resolve, reject) => {
+      const found: SavedProject[] = [];
+      const request = db.transaction('project', 'readonly').objectStore('project').openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { resolve(found); return; }
+        const slot = String(cursor.key);
+        if (slotBelongsTo(slot, id)) {
+          try {
+            const project = parseBackup(JSON.stringify(cursor.value.project));
+            if (project.profileId === id) found.push({ slot, project, savedAt: typeof cursor.value.savedAt === 'string' ? cursor.value.savedAt : undefined });
+          } catch { /* An unreadable record is skipped here and reported when it is opened. */ }
+        }
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error);
+    });
+    const first = defaultSlot(id);
+    return entries.sort((a, b) => a.slot === first ? -1 : b.slot === first ? 1 : (b.savedAt ?? '').localeCompare(a.savedAt ?? ''));
+  } finally { db.close(); }
+}
+
+export async function deleteProject(slot: string) {
+  const db = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('project', 'readwrite');
+      transaction.objectStore('project').delete(slot);
+      transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
     });
   } finally { db.close(); }
@@ -132,7 +180,7 @@ export function parseBackup(text: string): Project {
     // Profiles had no revision before version 2, so the project follows the current one.
     return {
       version: 2, profileId, profileRevision: getProfile(profileId).revision, inputs: value.inputs as Research,
-      evidence: migrateEvidence(value.evidence as Record<string, unknown>), draft, history: [],
+      evidence: migrateEvidence(value.evidence as Record<string, unknown>), draft, history: [], ignoredFindings: [], name: '',
     };
   }
   const history = value.history;
@@ -140,9 +188,17 @@ export function parseBackup(text: string): Project {
     || !history.every(item => textFields(item, ['id', 'savedAt', 'reason']))) {
     throw new Error('백업의 버전 기록을 확인해 주세요.');
   }
+  // Added after version 2 shipped, so older version 2 backups have no list.
+  const ignored = value.ignoredFindings ?? [];
+  if (!Array.isArray(ignored) || ignored.length > 200 || !ignored.every(item => typeof item === 'string' && item.length <= 200)) {
+    throw new Error('백업의 식별 정보 점검 기록을 확인해 주세요.');
+  }
+  const name = value.name ?? '';
+  if (typeof name !== 'string' || name.length > 80) throw new Error('백업의 프로젝트 이름을 확인해 주세요.');
   return {
     version: 2, profileId, profileRevision: value.profileRevision, inputs: value.inputs as Research, evidence: value.evidence as Evidence, draft,
     history: history.map(item => ({ ...(item as DraftVersion), draft: readDraft((item as Record<string, unknown>).draft, 2) })),
+    ignoredFindings: ignored as string[], name,
   };
 }
 
@@ -161,4 +217,4 @@ export async function requestPersistentStorage(): Promise<boolean | null> {
 }
 
 export const projectChannelName = 'research-studio-projects';
-export type ProjectSaved = { type: 'saved'; profileId: ProfileId; revision: number };
+export type ProjectSaved = { type: 'saved'; profileId: ProfileId; slot: string; revision: number };
