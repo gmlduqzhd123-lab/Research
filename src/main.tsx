@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ContestBar, DraftEditor, EvidenceForm, ExportPanel, ResearchForm, SetupGuide, useConfirm, VersionPanel, type SavedState } from './components';
-import { scanProject, type Finding } from './privacy';
+import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { PrintPreview } from './PrintPreview';
@@ -142,7 +142,10 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
     return null;
   };
   const allEntries = { ...savedProjects, [profileId]: projectProgress(project) };
-  const findings = scanProject(project.inputs, project.evidence, project.draft, labels);
+  const allFindings = scanProject(project.inputs, project.evidence, project.draft, labels);
+  // Only caution-level findings can be marked as not identifying; certain ones always stay.
+  const findings = allFindings.filter(item => item.level === 'high' || !project.ignoredFindings.includes(findingKey(item)));
+  const ignoredCount = allFindings.length - findings.length;
   const backupAge = lastBackup ? Date.now() - Date.parse(lastBackup) : Infinity;
   const showBackupReminder = ready && hasDraft && !reminderClosed && persisted !== true && !(backupAge < 7 * 24 * 60 * 60 * 1000);
   const issueText: Record<Exclude<SaveIssue, ''>, string> = {
@@ -170,6 +173,12 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
     else if (finding.target.step === 'setup') navigate('setup', 'generate-draft');
     else navigate('evidence');
     setNotice(`‘${finding.match}’(${finding.type})을 찾아 지우거나 익명으로 바꿔 주세요.`);
+  }
+
+  function ignoreFinding(finding: Finding) {
+    const key = findingKey(finding);
+    setProject(current => current.ignoredFindings.includes(key) ? current : { ...current, ignoredFindings: [...current.ignoredFindings, key].slice(-200) });
+    setNotice(`‘${finding.match}’을 식별 정보가 아닌 표현으로 표시했습니다. 같은 표현은 다시 표시하지 않습니다.`);
   }
 
   function downloadBackup() {
@@ -375,7 +384,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
   return <>
     <header className="top-bar">
       <div className="top-inner">
-        <button className="brand" onClick={() => navigate('setup')} aria-label="연구대회 작업실 홈"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span><span>연구대회 작업실<small>초등 교원용</small></span></button>
+        <button className="brand" onClick={() => navigate('setup')}><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span><span>연구대회 작업실<small>초등 교원용</small><span className="sr-only"> 처음 화면으로</span></span></button>
         <div className="top-actions">{saveStatus('header-save')}
           <button className="button light ys-top" type="button" data-ys-install>📲 <span className="ys-wide">앱 </span>설치</button>
           <button className="button light ys-top" type="button" data-qr aria-label="QR 코드로 접속">📱 QR</button>
@@ -429,7 +438,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
         <SetupGuide profile={profile} />
       </div>}
       {ready && step === 'draft' && project.draft && <>
-        {historyOpen && <VersionPanel draft={project.draft} history={project.history} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
+        {historyOpen && <VersionPanel draft={project.draft} history={project.history} kindNames={labels} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
         <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection}
           onSetup={() => navigate('setup')} onEvidence={() => openEvidence(kind === 'report' && sectionId === 'results' ? 'method' : 'practice')} />
         <div className="step-actions"><button type="button" className="button light" onClick={() => navigate('evidence')}>실행 기록 입력</button><button type="button" className="button primary" onClick={() => navigate('export')}>점검·출력으로 이동 <span aria-hidden="true">→</span></button></div>
@@ -437,7 +446,7 @@ function ProjectApp({ profileId, initialPicker, onProfile }: { profileId: Profil
       {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} planned={project.draft ? plannedLessons(project.draft.plan) : []} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
         onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} />}
-      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} onFinding={openFinding} onDownload={download} onPreview={setPreview} onBackup={downloadBackup}
+      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onPreview={setPreview} onBackup={downloadBackup}
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} />}
     </main>
     {preview && project.draft && <PrintPreview profile={profile} draft={project.draft} kind={preview} onClose={closePreview}

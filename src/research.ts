@@ -1,4 +1,4 @@
-import { getProfile, profile, type ProfileId } from './competition';
+import { getProfile, profile, type ContestProfile, type ProfileId } from './competition';
 
 export type Research = {
   title: string;
@@ -42,6 +42,8 @@ export type Project = {
   draft: Draft | null;
   /** Earlier drafts, newest first. */
   history: DraftVersion[];
+  /** Caution-level identity findings the teacher marked as not identifying, as `type|match`. */
+  ignoredFindings: string[];
 };
 export const historyLimit = 10;
 export const metricLimit = 5;
@@ -53,7 +55,7 @@ export const blankLesson: Lesson = { id: 'lesson', date: '', activity: '', obser
 export const blankEvidence: Evidence = { lessons: [], metrics: [] };
 export const newId = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export const newProject = (profileId: ProfileId): Project => ({
-  version: 2, profileId, profileRevision: getProfile(profileId).revision, inputs: blankResearch, evidence: blankEvidence, draft: null, history: [],
+  version: 2, profileId, profileRevision: getProfile(profileId).revision, inputs: blankResearch, evidence: blankEvidence, draft: null, history: [], ignoredFindings: [],
 });
 export const lessonStatusLabels: Record<LessonStatus, string> = { done: '계획대로 실행', changed: '바꿔서 실행', skipped: '실행하지 못함' };
 export const blankProject = newProject(profile.id);
@@ -170,6 +172,7 @@ function lessonActivity(lesson: Lesson) {
   return tidy(lesson.activity);
 }
 
+const formatDate = (day: string) => day.replace(/^(\d{4})-(\d{2})-(\d{2})$/, (_, y, m, d) => `${y}. ${Number(m)}. ${Number(d)}.`);
 const signed = (value: number) => `${value > 0 ? '+' : ''}${value}`;
 const unitSuffix = (metric: Metric) => tidy(metric.unit) === '%' ? '%p' : tidy(metric.unit);
 
@@ -178,8 +181,10 @@ export function reportEvidence(evidence: Evidence, profileId: ProfileId = profil
   const count = (status: LessonStatus) => lessons.filter(lesson => lesson.status === status).length;
   const unrecorded = planned.filter(item => !lessons.some(lesson => lesson.planned === item));
   const coverage = planned.length ? (unrecorded.length ? ` 기록이 없는 계획 차시: ${unrecorded.join(', ')}.` : ' 계획한 차시마다 실행 기록이 있다.') : '';
+  const days = lessons.filter(lesson => lesson.status !== 'skipped' && /^\d{4}-\d{2}-\d{2}$/.test(lesson.date)).map(lesson => lesson.date).sort();
+  const period = days.length ? ` 실제 운영 기간(실행일 기준): ${formatDate(days[0])}${days.length > 1 && days.at(-1) !== days[0] ? `~${formatDate(days.at(-1)!)}` : ''}` : '';
   const logs = lessons.length ? row('practice', '실제 수업 운영', [
-    `등록한 실행 기록 ${lessons.length}건을 정리했다(계획대로 ${count('done')}건, 바꿔서 실행 ${count('changed')}건, 실행하지 못함 ${count('skipped')}건).${coverage}`,
+    `등록한 실행 기록 ${lessons.length}건을 정리했다(계획대로 ${count('done')}건, 바꿔서 실행 ${count('changed')}건, 실행하지 못함 ${count('skipped')}건).${period}${coverage}`,
   ], {
     title: '계획 대비 수업 실행 기록', headers: ['계획 차시', '실행일', '실제 활동', '관찰 내용'],
     rows: lessons.map(lesson => [lesson.planned || '계획 외 활동', lesson.date || '일자 확인 필요', lessonActivity(lesson), tidy(lesson.observation) || (lesson.status === 'skipped' ? '해당 없음' : '관찰 미입력')]),
@@ -238,6 +243,8 @@ export const localDraftProvider: DraftProvider = {
       `관찰한 출발점: ${tidy(inputs.baseline)}`,
       `개선 목표: ${tidy(inputs.goal)}`,
     ];
+    // The report is written after the lessons, so the planned period is labelled as the plan.
+    const reportContext = `대상과 교과: ${details.context}. 단원: ${details.unit}. 운영 기간(계획): ${details.period}.`;
     const question = `어떤 ${tidy(inputs.subject)} 수업 전략이 위 개선 목표와 관련된 학생 수행의 변화를 돕는가?`;
     const activities = plannedActivities(inputs);
     const plan = [
@@ -250,7 +257,7 @@ export const localDraftProvider: DraftProvider = {
     ];
     const report = [
       row('overview', '연구 배경과 목적', [design[1], design[2], `연구 질문: ${question}`]),
-      row('method', '연구 설계와 방법', [design[0], '계획 단계에서 정한 과제와 실제로 운영한 내용을 연결한다. 같은 측정 기준을 적용했는지 확인하고 변경한 활동은 운영 기록에 남긴다.']),
+      row('method', '연구 설계와 방법', [reportContext, '계획 단계에서 정한 과제와 실제로 운영한 내용을 연결한다. 같은 측정 기준을 적용했는지 확인하고 변경한 활동은 운영 기록에 남긴다.']),
       ...reportEvidence(evidence, profileId, plannedLessons(plan)),
       row('appendix', '참고 자료와 부록', ['실제 사용한 문헌과 자료에 저자, 자료명, 발행일과 접근 정보를 입력한다. 익명화한 수업 자료와 검사 도구의 위치를 덧붙인다.'], undefined, true),
     ];
@@ -304,9 +311,37 @@ export function exportBlocker(kind: Kind, changes: ReturnType<typeof changedFiel
   return null;
 }
 
-const lessonComplete = (lesson: Lesson) => Boolean(lesson.date)
+export const lessonComplete = (lesson: Lesson) => Boolean(lesson.date)
   && (lesson.status === 'skipped' ? Boolean(tidy(lesson.note)) : Boolean(tidy(lesson.observation)))
   && (lesson.status !== 'changed' || Boolean(tidy(lesson.note)));
+
+/** Per planned lesson: a finished record, a record still being written, or none. */
+export function plannedStatus(evidence: Evidence, planned: readonly string[]): Record<string, 'complete' | 'draft' | 'none'> {
+  return Object.fromEntries(planned.map(item => {
+    const linked = evidence.lessons.filter(lesson => lesson.planned === item);
+    return [item, linked.some(lessonComplete) ? 'complete' : linked.length ? 'draft' : 'none'];
+  }));
+}
+
+const planPhrases = /[가-힣]*(?:예정이다|예정임|예정\.|할 계획이다|할 것이다|하겠다|기대된다|예상된다|것으로 예상한다)/g;
+
+/**
+ * Report sentences that still read like a plan. The planned period the teacher typed is skipped
+ * because the report labels it as the plan.
+ */
+export function planWording(draft: Draft) {
+  const period = tidy(draft.inputs.period);
+  const found: { sectionId: string; title: string; match: string }[] = [];
+  for (const section of draft.report) {
+    for (const paragraph of section.paragraphs) {
+      const text = period ? paragraph.split(period).join(' ') : paragraph;
+      for (const match of text.match(planPhrases) ?? []) {
+        if (!found.some(item => item.sectionId === section.id && item.match === match)) found.push({ sectionId: section.id, title: section.title, match });
+      }
+    }
+  }
+  return found;
+}
 
 export function metricsComparable(evidence: Evidence) {
   const labelled = evidence.metrics.filter(metric => tidy(metric.label));
@@ -357,11 +392,11 @@ export function replaceDraft(project: Project, next: Draft, reason: string, save
 
 /** Section titles whose text or table differ between two drafts. */
 export function changedSections(from: Draft, to: Draft) {
-  const changed: { kind: Kind; title: string }[] = [];
+  const changed: { kind: Kind; id: string; title: string }[] = [];
   for (const kind of ['plan', 'report'] as const) {
     to[kind].forEach(section => {
       const before = from[kind].find(item => item.id === section.id);
-      if (!before || JSON.stringify([before.paragraphs, before.table]) !== JSON.stringify([section.paragraphs, section.table])) changed.push({ kind, title: section.title });
+      if (!before || JSON.stringify([before.paragraphs, before.table]) !== JSON.stringify([section.paragraphs, section.table])) changed.push({ kind, id: section.id, title: section.title });
     });
   }
   return changed;
@@ -390,10 +425,10 @@ export function criteriaForSection<T extends CriterionLike>(criteria: readonly T
 
 export const reviewDone = (status: string) => status === '기록 입력됨' || status === '비교 조건 입력됨';
 
-export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, identityFindings = 0) {
+export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, identityFindings = 0, planPhrasesFound = 0) {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   // The identity check stays manual unless the automatic scan found something to fix.
-  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인'];
+  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : [])];
   return {
     attention: list.filter(status => status === '보완 필요').length,
     manual: list.filter(status => status === '직접 확인').length,
@@ -434,3 +469,41 @@ export const researchFieldLabels: Record<keyof Research, string> = {
 };
 
 export const textLength = (paragraphs: readonly string[]) => paragraphs.join('').replace(/\s/g, '').length;
+
+/**
+ * Rough A4 page count for the text the app holds: 11pt body at 140% line spacing gives about
+ * 42 Korean characters a line and 45 lines a page. Headings, paragraph breaks and table rows add lines.
+ */
+export const pageModel = { charsPerLine: 42, linesPerPage: 45, cellChars: 9 };
+
+export function estimatePages(sections: readonly Section[]) {
+  const lines = (text: string, width: number) => Math.max(1, Math.ceil(text.replace(/\s+/g, ' ').trim().length / width));
+  let total = 0;
+  for (const section of sections) {
+    total += 2;
+    for (const paragraph of section.paragraphs) if (paragraph.trim()) total += lines(paragraph, pageModel.charsPerLine);
+    if (section.table) {
+      total += 2.5;
+      for (const row of section.table.rows) total += 1.2 * Math.max(...row.map(cell => lines(cell, pageModel.cellChars)));
+    }
+  }
+  return Math.max(0.1, Math.round(total / pageModel.linesPerPage * 10) / 10);
+}
+
+/** Paragraph-level comparison of the sections that differ between an older draft and the current one. */
+export function sectionDiffs(from: Draft, to: Draft) {
+  const text = (section?: Section) => section ? [...section.paragraphs.filter(item => item.trim()), ...(section.table ? [`[표] ${section.table.title} · ${section.table.rows.length}행`, ...section.table.rows.map(cells => cells.join(' | '))] : [])] : [];
+  return changedSections(from, to).map(change => {
+    const before = text(from[change.kind].find(item => item.id === change.id));
+    const after = text(to[change.kind].find(item => item.id === change.id));
+    return { ...change, before: before.map(line => ({ line, changed: !after.includes(line) })), after: after.map(line => ({ line, changed: !before.includes(line) })) };
+  });
+}
+
+/** Estimated pages against the contest's page limit, when the official guide gives one. */
+export function pageEstimate(profile: Pick<ContestProfile, 'pageLimit'>, draft: Draft) {
+  const limit = profile.pageLimit;
+  if (!limit) return null;
+  const sections = draft[limit.kind].filter(section => limit.appendix || section.id !== 'appendix');
+  return { ...limit, estimate: estimatePages(sections) };
+}

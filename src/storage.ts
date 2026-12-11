@@ -132,7 +132,7 @@ export function parseBackup(text: string): Project {
     // Profiles had no revision before version 2, so the project follows the current one.
     return {
       version: 2, profileId, profileRevision: getProfile(profileId).revision, inputs: value.inputs as Research,
-      evidence: migrateEvidence(value.evidence as Record<string, unknown>), draft, history: [],
+      evidence: migrateEvidence(value.evidence as Record<string, unknown>), draft, history: [], ignoredFindings: [],
     };
   }
   const history = value.history;
@@ -140,9 +140,15 @@ export function parseBackup(text: string): Project {
     || !history.every(item => textFields(item, ['id', 'savedAt', 'reason']))) {
     throw new Error('백업의 버전 기록을 확인해 주세요.');
   }
+  // Added after version 2 shipped, so older version 2 backups have no list.
+  const ignored = value.ignoredFindings ?? [];
+  if (!Array.isArray(ignored) || ignored.length > 200 || !ignored.every(item => typeof item === 'string' && item.length <= 200)) {
+    throw new Error('백업의 식별 정보 점검 기록을 확인해 주세요.');
+  }
   return {
     version: 2, profileId, profileRevision: value.profileRevision, inputs: value.inputs as Research, evidence: value.evidence as Evidence, draft,
     history: history.map(item => ({ ...(item as DraftVersion), draft: readDraft((item as Record<string, unknown>).draft, 2) })),
+    ignoredFindings: ignored as string[],
   };
 }
 

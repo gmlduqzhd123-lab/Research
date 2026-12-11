@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankEvidence, blankLesson, blankMetric, changedSections, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
+import { blankEvidence, blankLesson, blankMetric, changedSections, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
 import type { Project } from '../src/research';
 import { parseBackup } from '../src/storage';
 import { documentLabels, getProfile, profiles } from '../src/competition';
@@ -204,7 +204,7 @@ test('keeps the last ten drafts, newest first, and names the sections that diffe
   assert.equal(replaceDraft(project, project.draft!, '같은 초안'), project);
   assert.equal(replaceDraft(project, edited0(project.draft!), '바뀐 초안').history[0].reason, '바뀐 초안');
   const edited = { ...draft, report: draft.report.map(section => section.id === 'overview' ? { ...section, paragraphs: ['바뀐 문장'] } : section) };
-  assert.deepEqual(changedSections(draft, edited), [{ kind: 'report', title: '연구 배경과 목적' }]);
+  assert.deepEqual(changedSections(draft, edited), [{ kind: 'report', id: 'overview', title: '연구 배경과 목적' }]);
   const restored = parseBackup(JSON.stringify(project));
   assert.equal(restored.history.length, 10);
   assert.throws(() => parseBackup(JSON.stringify({ ...project, history: [...project.history, project.history[0]] })), /버전 기록/);
@@ -217,4 +217,51 @@ test('notices when a project follows an older contest revision', () => {
     assert.match(profile.revision, /^\d{4}-\d{2}-\d{2}$/);
     for (const source of profile.sources) assert.match(source.recorded, /^\d{4}-\d{2}-\d{2}$/, source.title);
   }
+});
+
+test('marks a planned lesson complete only when its record is finished', () => {
+  const planned = ['1차시 A', '2차시 B', '3차시 C'];
+  const evidence = { ...blankEvidence, lessons: [
+    { ...blankLesson, id: 'a', planned: '1차시 A', date: '2026-05-01', activity: '활동', observation: '관찰' },
+    { ...blankLesson, id: 'b', planned: '2차시 B' },
+  ] };
+  assert.deepEqual(plannedStatus(evidence, planned), { '1차시 A': 'complete', '2차시 B': 'draft', '3차시 C': 'none' });
+});
+
+test('writes the real teaching period into the report and flags plan wording', () => {
+  const draft = localDraftProvider.generate(exampleResearch, blankEvidence);
+  assert.match(draft.report.find(section => section.id === 'method')!.paragraphs[0], /운영 기간\(계획\): 4차시 운영 예정/);
+  assert.deepEqual(planWording(draft), []);
+  const evidence = { ...blankEvidence, lessons: [
+    { ...blankLesson, id: 'b', date: '2026-05-15', activity: '둘째', observation: '관찰' },
+    { ...blankLesson, id: 'a', date: '2026-05-01', activity: '첫째', observation: '관찰' },
+  ] };
+  const updated = updateReport(draft, evidence);
+  assert.match(updated.report.find(section => section.id === 'practice')!.paragraphs[0], /실제 운영 기간\(실행일 기준\): 2026\. 5\. 1\.~2026\. 5\. 15\./);
+  const edited = { ...updated, report: updated.report.map(section => section.id === 'conclusion' ? { ...section, paragraphs: ['다음 학기에 적용할 예정이다.', '효과가 클 것으로 기대된다.'] } : section) };
+  assert.deepEqual(planWording(edited).map(item => item.match), ['예정이다', '기대된다']);
+  assert.equal(reviewSummary([], edited, 0, 2).attention, 1);
+});
+
+test('estimates pages against the official limit and compares versions by paragraph', () => {
+  const draft = localDraftProvider.generate(contestExamples['field-national-70-2026']!, blankEvidence, 'field-national-70-2026');
+  const estimate = pageEstimate(getProfile('field-national-70-2026'), draft)!;
+  assert.equal(estimate.pages, 50);
+  assert.ok(estimate.estimate > 0 && estimate.estimate < 5);
+  assert.equal(pageEstimate(getProfile('elementary-jeonnam-2026-draft-v1'), draft), null);
+  const long = [{ id: 'x', title: '긴 절', paragraphs: Array(90).fill('가'.repeat(42)) }];
+  assert.equal(estimatePages(long), 2.0);
+  const edited = { ...draft, report: draft.report.map(section => section.id === 'overview' ? { ...section, paragraphs: [section.paragraphs[0], '새 문단'] } : section) };
+  const [diff] = sectionDiffs(draft, edited);
+  assert.equal(diff.id, 'overview');
+  assert.deepEqual(diff.after.filter(line => line.changed).map(line => line.line), ['새 문단']);
+  assert.equal(diff.before.filter(line => line.changed).length, draft.report[0].paragraphs.length - 1);
+});
+
+test('keeps identity marks in backups and opens version 2 backups that predate them', () => {
+  const project = { ...blankProject, ignoredFindings: ['지역명|순천'] };
+  assert.deepEqual(parseBackup(JSON.stringify(project)).ignoredFindings, ['지역명|순천']);
+  const { ignoredFindings: _, ...older } = project;
+  assert.deepEqual(parseBackup(JSON.stringify(older)).ignoredFindings, []);
+  assert.throws(() => parseBackup(JSON.stringify({ ...project, ignoredFindings: [1] })), /식별 정보 점검/);
 });

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { Finding } from './privacy';
-import { blankLesson, blankMetric, changedSections, historyLimit, lessonStatusLabels, metricLimit, newId, type DraftVersion, type LessonStatus, chapterTitles, commonReviewStatuses, criteriaForSection, criterionTargets, evidenceEntered, exportBlocker, missingGuides, researchFieldLabels, researchTitle, reviewDone, reviewSummary, sectionLinks, summarizeMetric, textLength, type changedFields, type Draft, type Evidence, type Kind, type Lesson, type Metric, type Research, type Section } from './research';
+import { findingKey, type Finding } from './privacy';
+import { blankLesson, blankMetric, changedSections, pageEstimate, planWording, plannedStatus, sectionDiffs, historyLimit, lessonStatusLabels, metricLimit, newId, type DraftVersion, type LessonStatus, chapterTitles, commonReviewStatuses, criteriaForSection, criterionTargets, evidenceEntered, exportBlocker, missingGuides, researchFieldLabels, researchTitle, reviewDone, reviewSummary, sectionLinks, summarizeMetric, textLength, type changedFields, type Draft, type Evidence, type Kind, type Lesson, type Metric, type Research, type Section } from './research';
 import { documentLabels, profiles, type ContestProfile, type ProfileId } from './competition';
 
 type FieldProps = { label: string; inputId?: string; error?: string; children: (id: string) => ReactNode; wide?: boolean; required?: boolean };
@@ -15,6 +15,8 @@ function Field({ label, inputId, error, children, wide, required }: FieldProps) 
   </div>;
 }
 
+/** 을/를 after a label that ends in a digit read in Sino-Korean (일, 이, 삼 …). */
+const objectParticle = (label: string) => '2459'.includes(label.at(-1) ?? '') ? '를' : '을';
 const formatDay = (day: string) => day.replace(/^(\d{4})-(\d{2})-(\d{2})$/, (_, y, m, d) => `${y}. ${Number(m)}. ${Number(d)}.`);
 const sourceStale = (day: string, now = Date.now()) => now - Date.parse(day) > 182 * 24 * 60 * 60 * 1000;
 
@@ -181,7 +183,29 @@ export function EvidenceForm({ profile, evidence, planned, hasDraft, inputsChang
   onSection: (id: string) => void;
   onBackup: () => void;
 }) {
-  const updateLesson = <K extends keyof Lesson>(lessonId: string, key: K, value: Lesson[K]) => onChange({ ...evidence, lessons: evidence.lessons.map(lesson => lesson.id === lessonId ? { ...lesson, [key]: value } : lesson) });
+  // The last deleted record stays restorable until the next edit.
+  const [removed, setRemoved] = useState<{ list: 'lessons'; index: number; item: Lesson; label: string } | { list: 'metrics'; index: number; item: Metric; label: string } | null>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (removed) undoButton.current?.focus(); }, [removed]);
+  const change = (next: Evidence) => { setRemoved(null); onChange(next); };
+  const removeLesson = (index: number) => {
+    setRemoved({ list: 'lessons', index, item: evidence.lessons[index], label: `기록 ${index + 1}` });
+    onChange({ ...evidence, lessons: evidence.lessons.filter((_, i) => i !== index) });
+  };
+  const removeMetric = (index: number) => {
+    setRemoved({ list: 'metrics', index, item: evidence.metrics[index], label: `지표 ${index + 1}` });
+    onChange({ ...evidence, metrics: evidence.metrics.filter((_, i) => i !== index) });
+  };
+  const undoRemove = () => {
+    if (!removed) return;
+    const insert = <T,>(list: readonly T[], item: T) => [...list.slice(0, removed.index), item, ...list.slice(removed.index)];
+    onChange(removed.list === 'lessons' ? { ...evidence, lessons: insert(evidence.lessons, removed.item) } : { ...evidence, metrics: insert(evidence.metrics, removed.item) });
+    const target = removed.list === 'lessons' ? `lesson-${removed.index}-planned` : `metric-${removed.index}-label`;
+    setRemoved(null);
+    requestAnimationFrame(() => document.getElementById(target)?.focus());
+  };
+  const coverage = plannedStatus(evidence, planned);
+  const updateLesson = <K extends keyof Lesson>(lessonId: string, key: K, value: Lesson[K]) => change({ ...evidence, lessons: evidence.lessons.map(lesson => lesson.id === lessonId ? { ...lesson, [key]: value } : lesson) });
   const nextPlanned = planned.find(item => !evidence.lessons.some(lesson => lesson.planned === item)) ?? '';
   const entered = evidenceEntered(evidence);
   const saved = saveLabel === '저장됨' ? '기록 저장됨' : saveLabel === '백업 필요' ? '기록 백업 필요' : '기록 저장 중…';
@@ -203,17 +227,16 @@ export function EvidenceForm({ profile, evidence, planned, hasDraft, inputsChang
     <div className="stack">
       <section className="surface">
         <div className="card-heading"><div><h2>수업 실행 기록</h2><p>계획한 차시별로 실제 운영한 활동과 관찰을 적어 주세요. 바꿔서 실행했거나 하지 못한 차시도 이유와 함께 남깁니다.</p></div>
-          <button id="add-lesson" className="button light" disabled={evidence.lessons.length >= 40} onClick={() => onChange({ ...evidence, lessons: [...evidence.lessons, { ...blankLesson, id: newId(), planned: nextPlanned }] })}>+ 기록 추가</button></div>
+          <button id="add-lesson" className="button light" disabled={evidence.lessons.length >= 40} onClick={() => change({ ...evidence, lessons: [...evidence.lessons, { ...blankLesson, id: newId(), planned: nextPlanned }] })}>+ 기록 추가</button></div>
         {planned.length > 0 && <div className="plan-coverage" aria-label="계획 차시 기록 현황">
           <span>계획 차시 기록</span>
-          {planned.map(item => {
-            const done = evidence.lessons.some(lesson => lesson.planned === item);
-            return <span key={item} className={done ? 'ok-chip' : 'status-pill muted-pill'}>{done ? '✓ ' : ''}{item}</span>;
-          })}
+          {planned.map(item => coverage[item] === 'complete' ? <span key={item} className="ok-chip">✓ {item}</span>
+            : coverage[item] === 'draft' ? <span key={item} className="warn-chip" title="실행일과 관찰(또는 사유)을 채우면 완료로 표시됩니다.">작성 중 · {item}</span>
+            : <span key={item} className="status-pill muted-pill">{item}</span>)}
         </div>}
         {evidence.lessons.length === 0 && <div className="empty-box">등록한 실행 기록이 없습니다. ‘+ 기록 추가’로 실제 운영한 차시를 적어 주세요.</div>}
         {evidence.lessons.map((lesson, index) => <div className="lesson" key={lesson.id}>
-          <div className="lesson-head"><strong>기록 {index + 1}</strong><button type="button" className="text-button" aria-label={`기록 ${index + 1} 삭제`} onClick={() => onChange({ ...evidence, lessons: evidence.lessons.filter(item => item.id !== lesson.id) })}>삭제</button></div>
+          <div className="lesson-head"><strong>기록 {index + 1}</strong><button type="button" className="text-button" aria-label={`기록 ${index + 1} 삭제`} onClick={() => removeLesson(index)}>삭제</button></div>
           <div className="field-grid">
             <Field label="계획 차시" inputId={`lesson-${index}-planned`}>{id => <select id={id} value={lesson.planned} onChange={e => updateLesson(lesson.id, 'planned', e.target.value)}>
               <option value="">계획 외 활동</option>
@@ -232,11 +255,11 @@ export function EvidenceForm({ profile, evidence, planned, hasDraft, inputsChang
       </section>
       <section className="surface">
         <div className="card-heading"><div><h2 id="metric-heading" tabIndex={-1}>사전·사후 집계</h2><p>같은 기준으로 측정한 실제 집계값과 유효 인원을 지표별로 기록합니다. 최대 {metricLimit}개까지 넣을 수 있습니다.</p></div>
-          <button id="add-metric" type="button" className="button light" disabled={evidence.metrics.length >= metricLimit} onClick={() => onChange({ ...evidence, metrics: [...evidence.metrics, { ...blankMetric, id: newId() }] })}>+ 지표 추가</button></div>
+          <button id="add-metric" type="button" className="button light" disabled={evidence.metrics.length >= metricLimit} onClick={() => change({ ...evidence, metrics: [...evidence.metrics, { ...blankMetric, id: newId() }] })}>+ 지표 추가</button></div>
         {evidence.metrics.length === 0 && <div className="empty-box">등록한 지표가 없습니다. ‘+ 지표 추가’로 사전·사후에 같은 기준으로 잰 값을 적어 주세요.</div>}
         {evidence.metrics.map((metric, index) => <MetricFields key={metric.id} metric={metric} index={index}
-          onChange={next => onChange({ ...evidence, metrics: evidence.metrics.map(item => item.id === metric.id ? next : item) })}
-          onRemove={() => onChange({ ...evidence, metrics: evidence.metrics.filter(item => item.id !== metric.id) })} />)}
+          onChange={next => change({ ...evidence, metrics: evidence.metrics.map(item => item.id === metric.id ? next : item) })}
+          onRemove={() => removeMetric(index)} />)}
         <div className="evidence-actions">
           <p role="status">{status}</p>
           {!hasDraft || inputsChanged
@@ -245,6 +268,7 @@ export function EvidenceForm({ profile, evidence, planned, hasDraft, inputsChang
         </div>
       </section>
     </div>
+    <div className="undo-toast" role="status">{removed && <><span>{removed.label}{objectParticle(removed.label)} 삭제했습니다.</span><button type="button" ref={undoButton} className="text-button" onClick={undoRemove}>되돌리기</button><button type="button" className="text-button" aria-label="삭제 안내 닫기" onClick={() => setRemoved(null)}>닫기</button></>}</div>
     <aside className="subtle-card"><h2>문서에 반영되는 위치</h2><ol>{(profile.documents?.report.slice(2, 5) ?? ['실제 수업 운영', '검증과 결과', '결론과 제언']).map(title => <li key={title}>{title}</li>)}</ol><p>교사가 편집한 문장은 유지합니다. 표는 지금 입력한 집계와 실행 기록으로 갱신합니다. 반영하기 전 초안은 버전 기록에 남습니다.</p></aside>
     </div>
   </div>;
@@ -312,16 +336,32 @@ function SectionGuide({ profile, draft, kind, section, onSetup, onEvidence }: {
   </aside>;
 }
 
-export function VersionPanel({ draft, history, onRestore, onClose }: { draft: Draft; history: readonly DraftVersion[]; onRestore: (id: string) => void; onClose: () => void }) {
+export function VersionPanel({ draft, history, kindNames, onRestore, onClose }: { draft: Draft; history: readonly DraftVersion[]; kindNames: Record<Kind, string>; onRestore: (id: string) => void; onClose: () => void }) {
+  const [compare, setCompare] = useState('');
   return <section className="surface version-panel" aria-labelledby="version-heading">
     <div className="card-heading"><div><h2 id="version-heading" tabIndex={-1}>버전 기록</h2><p>초안을 다시 만들거나 기록을 반영하기 전 상태를 최근 {historyLimit}개까지 보관합니다. 복원해도 연구 정보와 실행 기록은 지금 내용을 유지합니다.</p></div>
       <button type="button" className="button light" onClick={onClose}>닫기</button></div>
     {history.length === 0 ? <div className="empty-box">아직 보관한 버전이 없습니다.</div> : <ol className="version-list">{history.map(version => {
       const diff = changedSections(version.draft, draft);
+      const open = compare === version.id;
       return <li key={version.id}>
-        <div><strong>{new Date(version.savedAt).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong> · {version.reason}
-          <small>{diff.length ? `지금과 다른 절 ${diff.length}개: ${diff.slice(0, 4).map(item => item.title).join(', ')}${diff.length > 4 ? ' 외' : ''}` : '지금 초안과 같은 내용'}</small></div>
-        <button type="button" className="button light" disabled={!diff.length} onClick={() => onRestore(version.id)}>복원</button>
+        <div className="version-row">
+          <div><strong>{new Date(version.savedAt).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</strong> · {version.reason}
+            <small>{diff.length ? `지금과 다른 절 ${diff.length}개: ${diff.slice(0, 4).map(item => item.title).join(', ')}${diff.length > 4 ? ' 외' : ''}` : '지금 초안과 같은 내용'}</small></div>
+          <span className="version-actions">
+            <button type="button" className="text-button" disabled={!diff.length} aria-expanded={open} aria-controls={`compare-${version.id}`} onClick={() => setCompare(open ? '' : version.id)}>{open ? '비교 닫기' : '비교'}</button>
+            <button type="button" className="button light" disabled={!diff.length} onClick={() => onRestore(version.id)}>복원</button>
+          </span>
+        </div>
+        {open && <div className="version-compare" id={`compare-${version.id}`}>
+          {sectionDiffs(version.draft, draft).map(item => <section key={`${item.kind}-${item.id}`} aria-label={`${kindNames[item.kind]} ${item.title} 비교`}>
+            <h3>{kindNames[item.kind]} · {item.title}</h3>
+            <div className="diff-grid">
+              <div><h4>이 버전</h4>{item.before.length ? item.before.map((line, i) => <p key={i} className={line.changed ? 'diff-removed' : undefined}>{line.changed && <span className="sr-only">바뀐 문단: </span>}{line.line}</p>) : <p className="muted">내용 없음</p>}</div>
+              <div><h4>지금</h4>{item.after.length ? item.after.map((line, i) => <p key={i} className={line.changed ? 'diff-added' : undefined}>{line.changed && <span className="sr-only">바뀐 문단: </span>}{line.line}</p>) : <p className="muted">내용 없음</p>}</div>
+            </div>
+          </section>)}
+        </div>}
       </li>;
     })}</ol>}
   </section>;
@@ -340,6 +380,7 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, onH
   const section = sections.find(item => item.id === sectionId) ?? sections[0];
   const activeIndex = sections.indexOf(section);
   const missingCount = sections.filter(item => item.missing).length;
+  const pages = pageEstimate(profile, draft);
   return <section className="surface draft-workspace">
     <div className="card-heading"><h2>{researchTitle(draft.inputs)}</h2><button type="button" className="button light" onClick={onHistory}>버전 기록 {historyCount}</button></div>
     <div className="kind-switch" aria-label="문서 종류">{(['plan', 'report'] as const).map(value => <button key={value} type="button" aria-pressed={value === kind} onClick={() => onKind(value)}>{kindLabels[value]}</button>)}</div>
@@ -365,7 +406,8 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, onH
         <div className="section-heading"><h3 id="editor-section" tabIndex={-1}>{activeIndex + 1}. {section.title}</h3>{section.missing && <span className="warn-chip">보완 필요</span>}{section.edited && <span className="status-pill">직접 편집</span>}</div>
         <label className="sr-only" htmlFor="document-content">{section.title} 본문</label>
         <AutoTextarea id="document-content" maxLength={3200} value={section.paragraphs.join('\n\n')} aria-describedby="section-count" onChange={value => onEdit(section.id, value)} />
-        <p className="editor-meta" id="section-count">이 절 {textLength(section.paragraphs).toLocaleString('ko-KR')}자 · {kindLabels[kind]} 본문 {sections.reduce((sum, item) => sum + textLength(item.paragraphs), 0).toLocaleString('ko-KR')}자 <span>(공백·표 제외)</span></p>
+        <p className="editor-meta" id="section-count">이 절 {textLength(section.paragraphs).toLocaleString('ko-KR')}자 · {kindLabels[kind]} 본문 {sections.reduce((sum, item) => sum + textLength(item.paragraphs), 0).toLocaleString('ko-KR')}자 <span>(공백·표 제외)</span>
+          {pages?.kind === kind && <> · <span className={pages.estimate > pages.pages ? 'over-limit' : undefined}>약 {pages.estimate}쪽 / {pages.pages}쪽 이내</span> <span>(11pt·줄 간격 140% 추정)</span></>}</p>
         {section.table && <DocumentTable table={section.table} />}
         {section.edited && <div className="editor-actions"><span>교사가 편집한 문장은 초안을 다시 만들어도 유지됩니다.</span><button type="button" className="text-button" onClick={() => onRevert(section.id)}>자동 문안으로 되돌리기</button></div>}
       </article>
@@ -374,11 +416,14 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, onH
   </section>;
 }
 
-export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, onDownload, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
+export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, ignoredCount, onIgnore, onResetIgnored, onDownload, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
   profile: ContestProfile;
   draft: Draft;
   findings: Finding[];
   onFinding: (finding: Finding) => void;
+  ignoredCount: number;
+  onIgnore: (finding: Finding) => void;
+  onResetIgnored: () => void;
   changes: ReturnType<typeof changedFields>;
   busy: Kind | null;
   lastBackup: string;
@@ -392,7 +437,9 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
 }) {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   const labels = documentLabels(profile);
-  const summary = reviewSummary(profile.review.criteria, draft, findings.length);
+  const wording = planWording(draft);
+  const pages = pageEstimate(profile, draft);
+  const summary = reviewSummary(profile.review.criteria, draft, findings.length, wording.length);
   const highFindings = findings.filter(item => item.level === 'high').length;
   const summaryText = summary.attention
     ? `보완이 필요한 항목이 ${summary.attention}개 있습니다. 내려받은 뒤 한글에서 고쳐도 되지만, 아래 항목을 먼저 확인하면 다시 고칠 일이 줄어듭니다.`
@@ -416,6 +463,10 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
           </button>
         </div>;
       })}</div>
+      {pages && <p className={`page-estimate${pages.estimate > pages.pages ? ' over' : ''}`}>
+        <strong>{labels[pages.kind]} 분량 추정 약 {pages.estimate}쪽</strong> / {pages.basis}
+        <small>앱에 있는 본문을 11pt·줄 간격 140%로 가정해 계산한 값입니다. 한글에서 그림과 표를 넣은 뒤 최종 쪽수를 확인하세요.</small>
+      </p>}
       <div className="preview-row"><span>인쇄·PDF <small>화면에서 확인하고 PDF로 저장합니다.</small></span>{(['plan', 'report'] as const).map(kind => <button key={kind} type="button" className="text-button" onClick={() => onPreview(kind)}>{labels[kind]} 미리보기</button>)}</div>
       {changes.inputs && <button type="button" className="button light export-action" onClick={onSetup}>기본 정보 반영하러 가기</button>}
       {!changes.inputs && changes.evidence && <button type="button" className="button light export-action" onClick={() => onEvidence('apply')}>실행 기록 반영하러 가기</button>}
@@ -447,10 +498,25 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
             {findings.length > 0 && <ul className="finding-list">{findings.slice(0, 12).map((item, index) => <li key={index}>
               <span className={item.level === 'high' ? 'danger-chip' : 'warn-chip'}>{item.level === 'high' ? item.type : `주의 · ${item.type}`}</span>
               <span className="finding-text"><mark>{item.match}</mark><small>{item.where}</small></span>
-              <button type="button" className="text-button" onClick={() => onFinding(item)}>열기</button>
+              <span className="finding-actions">
+                <button type="button" className="text-button" onClick={() => onFinding(item)}>열기</button>
+                {item.level === 'caution' && <button type="button" className="text-button" aria-label={`‘${item.match}’ 식별 정보 아님으로 표시`} onClick={() => onIgnore(item)}>식별 정보 아님</button>}
+              </span>
             </li>)}</ul>}
             {findings.length > 12 && <small>그 밖에 {findings.length - 12}건이 더 있습니다. 앞의 항목을 고치면 이어서 표시됩니다.</small>}
+            {ignoredCount > 0 && <small>‘식별 정보 아님’으로 표시한 표현 {ignoredCount}건은 목록에서 뺐습니다. <button type="button" className="text-button" onClick={onResetIgnored}>다시 점검</button></small>}
             <div className="review-actions"><button type="button" className="text-button" onClick={() => onSection('report', 'appendix')}>보고서 부록 열기</button></div>
+          </li>
+          <li id="wording-check">
+            <div className="review-heading"><strong>보고서 시제 확인</strong><span className={wording.length ? 'warn-chip' : 'ok-chip'}>{wording.length ? '보완 필요' : '자동 점검 통과'}</span></div>
+            {wording.length
+              ? <><small>보고서는 실행한 뒤의 기록이므로 계획처럼 읽히는 표현을 실제로 한 일과 결과로 바꿔 주세요. 운영 기간처럼 계획임을 밝힌 문장은 그대로 두어도 됩니다.</small>
+                <ul className="finding-list">{wording.slice(0, 8).map((item, index) => <li key={index}>
+                  <span className="warn-chip">{item.title}</span>
+                  <span className="finding-text"><mark>{item.match}</mark></span>
+                  <span className="finding-actions"><button type="button" className="text-button" onClick={() => onSection('report', item.sectionId)}>열기</button></span>
+                </li>)}</ul></>
+              : <small>보고서에서 ‘예정이다’, ‘할 것이다’, ‘기대된다’ 같은 계획 표현을 찾지 못했습니다.</small>}
           </li>
         </ul>
       </section>
