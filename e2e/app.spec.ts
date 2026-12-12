@@ -29,6 +29,8 @@ for (const contest of contests) {
     // The full text of each document, in order, so any change to the exported content shows up in review.
     expect(plan.preview).toMatchSnapshot(`${contest.id}-plan.txt`);
     expect(report.preview).toMatchSnapshot(`${contest.id}-report.txt`);
+    expect(plan.body).toMatchSnapshot(`${contest.id}-plan-body.txt`);
+    expect(report.body).toMatchSnapshot(`${contest.id}-report-body.txt`);
     expect(errors).toEqual([]);
   });
 }
@@ -175,7 +177,11 @@ test('문서를 미리 보고 인쇄 화면에는 본문만 남긴다', async ({
   const preview = page.getByRole('dialog', { name: /보고서 미리보기/ });
   await expect(preview).toBeVisible();
   await expect(preview.locator('.paper h1')).not.toBeEmpty();
-  await expect(preview.locator('.paper-section h2').first()).toHaveText(/^1\. /);
+  // Same make-up as the HWPX report: summary page, contents and review criteria, then the body.
+  await expect(preview.locator('.paper-heading').first()).toHaveText('연구보고서 요약서');
+  await expect(preview.locator('.paper-toc-header').first()).toHaveText('차례');
+  await expect(preview.locator('.paper-heading', { hasText: /^1\. / })).toHaveCount(1);
+  expect(await preview.locator('.page-break').count()).toBeGreaterThanOrEqual(3);
   await expect(page).toHaveTitle(/보고서$/);
   await page.emulateMedia({ media: 'print' });
   await expect(page.locator('.top-bar')).toBeHidden();
@@ -293,4 +299,32 @@ test('한 대회에서 프로젝트를 여러 개 만들고, 이름을 바꾸고
 
   await page.getByRole('button', { name: '대회 변경' }).click();
   await expect(page.locator('.contest-card', { hasText: '전국교육자료전' })).toContainText('프로젝트 2개');
+});
+
+test('요약서를 앱에서 고치면 한글 파일과 미리보기에 그대로 들어가고, 초안을 다시 만들어도 남는다', async ({ page }) => {
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await page.getByRole('button', { name: '요약서', exact: true }).click();
+  await expect(page.locator('#editor-section')).toHaveText('연구보고서 요약서');
+  await expect(page.locator('.summary-meta').first()).toContainText('양식 3 요약서 A4 단면 1쪽, 도표 금지');
+  await expect(page.locator('.summary-item')).toHaveCount(5);
+  await page.locator('#summary-2').fill('네 차시 동안 근거 찾기와 질문 응답을 번갈아 운영했다.');
+  await expect(page.locator('.summary-item').nth(2)).toContainText('직접 편집');
+
+  await goToStep(page, /연구 정보/);
+  await page.getByRole('button', { name: /초안 (다시 )?만들기/ }).click();
+  await page.getByRole('button', { name: '요약서', exact: true }).click();
+  await expect(page.locator('#summary-2')).toHaveValue('네 차시 동안 근거 찾기와 질문 응답을 번갈아 운영했다.');
+
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#summary-check')).toContainText('요약서 확인');
+  const report = await readHwpx(page, await download(page, () => page.getByRole('button', { name: '현장교육연구보고서 다운로드' }).click()));
+  expect(report.preview).toContain('3. 실행 내용\r\n네 차시 동안 근거 찾기와 질문 응답을 번갈아 운영했다.');
+  await page.locator('.preview-row button').last().click();
+  await expect(page.locator('.paper')).toContainText('네 차시 동안 근거 찾기와 질문 응답을 번갈아 운영했다.');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#summary-check').getByRole('button', { name: '요약서 열기' }).click();
+  await page.locator('.summary-item').nth(2).getByRole('button', { name: '자동 문안으로 되돌리기' }).click();
+  await expect(page.locator('#summary-2')).toHaveValue(/등록한 실행 기록|실제 실행 내용 입력 필요/);
 });

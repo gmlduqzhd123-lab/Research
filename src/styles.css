@@ -313,13 +313,16 @@ body.has-preview { overflow: hidden; }
 .print-toolbar .print-stale { color: #8a4b00; font-weight: 700; }
 .print-actions { display: flex; gap: 8px; }
 .paper { max-width: 794px; margin: 0 auto; background: #fff; color: #111; padding: 72px 76px; box-shadow: 0 6px 24px #1832632e; font-family: 'Batang', 'AppleMyungjo', 'Noto Serif KR', serif; font-size: 15px; line-height: 1.75; }
-.paper-header { text-align: center; padding-bottom: 22px; margin-bottom: 26px; border-bottom: 2px solid #111; }
-.paper-kind { font-size: 14px; letter-spacing: .08em; }
-.paper h1 { margin: 10px 0 8px; font-size: 24px; line-height: 1.45; }
-.paper-meta, .paper-notice { font-size: 13px; color: #444; }
-.paper-section { margin-top: 24px; }
-.paper-section h2 { font-size: 17px; margin-bottom: 8px; break-after: avoid; }
-.paper-section p { text-indent: 1em; margin-top: 6px; word-break: keep-all; overflow-wrap: anywhere; }
+.paper-kind { text-align: center; font-size: 14px; letter-spacing: .08em; }
+.paper h1, .paper .paper-title { margin: 10px 0 8px; text-align: center; font-size: 24px; line-height: 1.45; font-weight: 700; }
+.paper-meta, .paper-notice { font-size: 13px; color: #444; margin-top: 4px; }
+.paper > .paper-meta:nth-child(3), .paper > .paper-notice:nth-child(4) { text-align: center; }
+.paper-notice { font-style: italic; }
+.paper-heading, .paper-toc-header { font-size: 17px; margin: 22px 0 8px; break-after: avoid; }
+.paper-subhead { font-size: 15px; margin: 14px 0 4px; break-after: avoid; }
+.paper-body { text-indent: 1em; margin-top: 6px; word-break: keep-all; overflow-wrap: anywhere; }
+.paper-toc-line { margin-top: 3px; font-size: 14px; }
+.paper .page-break { margin-top: 40px; padding-top: 28px; border-top: 1px dashed #b8c2d6; }
 .paper table { width: 100%; min-width: 0; table-layout: fixed; margin-top: 12px; border-collapse: collapse; font-size: 13px; line-height: 1.5; break-inside: auto; }
 .paper caption { text-align: left; font-weight: 700; margin-bottom: 4px; color: #111; }
 .paper th, .paper td { border: 1px solid #555; padding: 5px 7px; vertical-align: top; text-align: left; overflow-wrap: anywhere; word-break: keep-all; }
@@ -335,6 +338,7 @@ body.has-preview { overflow: hidden; }
   .print-preview { position: static; overflow: visible; padding: 0; background: #fff; }
   .print-toolbar { display: none; }
   .paper { max-width: none; margin: 0; padding: 0; box-shadow: none; }
+  .paper .page-break { break-before: page; margin-top: 0; padding-top: 0; border-top: 0; }
 }
 
 /* 삭제 되돌리기 */
@@ -371,3 +375,13 @@ body.has-preview { overflow: hidden; }
 .project-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 .contest-project { margin-top: 6px; font-size: 13px; color: var(--muted); }
 .contest-project strong { color: #18263c; }
+
+/* 요약서 편집 */
+.summary-editor { display: grid; gap: 12px; margin-top: 14px; }
+.summary-meta { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+.summary-meta strong { color: #8a4b00; }
+.summary-item { border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 6px; }
+.summary-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.summary-head label { font-weight: 700; font-size: 14px; }
+.summary-item textarea { width: 100%; min-height: 84px; border: 1px solid #d3dcec; border-radius: 8px; padding: 9px 10px; font-size: 14px; line-height: 1.65; resize: vertical; }
+.summary-foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }

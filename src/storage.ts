@@ -159,7 +159,9 @@ const reportIds = ['overview', 'method', 'practice', 'results', 'conclusion', 'a
 
 function readDraft(value: unknown, version: 1 | 2): Draft {
   const evidenceValid = version === 1 ? isEvidenceV1 : isEvidence;
-  if (!record(value) || !isInputs(value.inputs) || !evidenceValid(value.evidence) || !isSections(value.plan, planIds) || !isSections(value.report, reportIds)) {
+  const summaryValid = value && record(value) && (value.summary === undefined
+    || (Array.isArray(value.summary) && value.summary.length <= 10 && value.summary.every(item => item === null || shortText(item))));
+  if (!record(value) || !isInputs(value.inputs) || !evidenceValid(value.evidence) || !isSections(value.plan, planIds) || !isSections(value.report, reportIds) || !summaryValid) {
     throw new Error('백업의 문서 구조를 확인해 주세요.');
   }
   const draft = value as unknown as Draft;

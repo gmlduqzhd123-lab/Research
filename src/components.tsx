@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { findingKey, type Finding } from './privacy';
-import { blankLesson, blankMetric, changedSections, pageEstimate, planWording, plannedStatus, sectionDiffs, historyLimit, lessonStatusLabels, metricLimit, newId, type DraftVersion, type LessonStatus, chapterTitles, commonReviewStatuses, criteriaForSection, criterionTargets, evidenceEntered, exportBlocker, missingGuides, researchFieldLabels, researchTitle, reviewDone, reviewSummary, sectionLinks, summarizeMetric, textLength, type changedFields, type Draft, type Evidence, type Kind, type Lesson, type Metric, type Research, type Section } from './research';
+import { blankLesson, blankMetric, changedSections, summaryCheck, pageEstimate, planWording, plannedStatus, sectionDiffs, historyLimit, lessonStatusLabels, metricLimit, newId, type DraftVersion, type LessonStatus, chapterTitles, commonReviewStatuses, criteriaForSection, criterionTargets, evidenceEntered, exportBlocker, missingGuides, researchFieldLabels, researchTitle, reviewDone, reviewSummary, sectionLinks, summarizeMetric, textLength, type changedFields, type Draft, type Evidence, type Kind, type Lesson, type Metric, type Research, type Section } from './research';
 import { documentLabels, profiles, type ContestProfile, type ProfileId } from './competition';
 
 type FieldProps = { label: string; inputId?: string; error?: string; children: (id: string) => ReactNode; wide?: boolean; required?: boolean };
@@ -369,9 +369,10 @@ export function VersionPanel({ draft, history, kindNames, onRestore, onClose }: 
   </section>;
 }
 
-export function DraftEditor({ profile, draft, kind, sectionId, historyCount, onHistory, onKind, onSelect, onEdit, onRevert, onSetup, onEvidence }: {
+export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onSetup, onEvidence }: {
   profile: ContestProfile;
   historyCount: number; onHistory: () => void;
+  summaryOpen: boolean; onSummary: () => void; onSummaryEdit: (index: number, value: string | null) => void;
   draft: Draft; kind: Kind; sectionId: string;
   onKind: (kind: Kind) => void; onSelect: (id: string) => void;
   onEdit: (sectionId: string, value: string) => void; onRevert: (sectionId: string) => void;
@@ -383,9 +384,13 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, onH
   const activeIndex = sections.indexOf(section);
   const missingCount = sections.filter(item => item.missing).length;
   const pages = pageEstimate(profile, draft);
+  const summary = summaryCheck(draft, profile.id as ProfileId);
+  const summaryLabel = profile.documents?.summaryLabel;
   return <section className="surface draft-workspace">
     <div className="card-heading"><h2>{researchTitle(draft.inputs)}</h2><button type="button" className="button light" onClick={onHistory}>버전 기록 {historyCount}</button></div>
-    <div className="kind-switch" aria-label="문서 종류">{(['plan', 'report'] as const).map(value => <button key={value} type="button" aria-pressed={value === kind} onClick={() => onKind(value)}>{kindLabels[value]}</button>)}</div>
+    <div className="kind-switch" aria-label="문서 종류">{(['plan', 'report'] as const).map(value => <button key={value} type="button" aria-pressed={!summaryOpen && value === kind} onClick={() => onKind(value)}>{kindLabels[value]}</button>)}
+      {summary && summaryLabel && <button type="button" aria-pressed={summaryOpen} onClick={onSummary}>요약서</button>}</div>
+    {summaryOpen && summary && summaryLabel ? <SummaryEditor label={summaryLabel} check={summary} onEdit={onSummaryEdit} /> : <>
     <div className="mobile-outline">
       <label htmlFor="current-section">현재 절</label>
       <select id="current-section" value={section.id} onChange={event => onSelect(event.target.value)}>
@@ -414,16 +419,35 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, onH
         {section.edited && <div className="editor-actions"><span>교사가 편집한 문장은 초안을 다시 만들어도 유지됩니다.</span><button type="button" className="text-button" onClick={() => onRevert(section.id)}>자동 문안으로 되돌리기</button></div>}
       </article>
       <SectionGuide profile={profile} draft={draft} kind={kind} section={section} onSetup={onSetup} onEvidence={onEvidence} />
-    </div>
+    </div></>}
   </section>;
 }
 
-export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, ignoredCount, onIgnore, onResetIgnored, onDownload, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
+function SummaryEditor({ label, check, onEdit }: { label: string; check: NonNullable<ReturnType<typeof summaryCheck>>; onEdit: (index: number, value: string | null) => void }) {
+  const { items, limit, estimate, pending, over } = check;
+  return <div className="summary-editor">
+    <div className="section-heading"><h3 id="editor-section" tabIndex={-1}>{label}</h3>
+      {over && <span className="warn-chip">분량 초과</span>}{pending.length > 0 && <span className="warn-chip">입력 필요 {pending.length}</span>}</div>
+    <p className="summary-meta">약 {estimate}쪽{limit ? ` / ${limit.basis}` : ''} <span>(11pt·줄 간격 140% 추정)</span>
+      {limit && !limit.figures && <strong> 요약서에는 표와 그림을 넣을 수 없습니다.</strong>}</p>
+    <p className="summary-meta">자동 문안은 보고서 내용을 따라 바뀝니다. 고친 항목은 초안을 다시 만들거나 기록을 반영해도 그대로 남습니다.</p>
+    {items.map((item, index) => <div className="summary-item" key={index}>
+      <div className="summary-head"><label htmlFor={`summary-${index}`}>{index + 1}. {item.heading}</label>
+        {item.edited ? <span className="status-pill">직접 편집</span> : <span className="status-pill muted-pill">자동 문안</span>}</div>
+      <textarea id={`summary-${index}`} rows={3} maxLength={1500} value={item.text} aria-describedby={`summary-${index}-count`} onChange={event => onEdit(index, event.target.value)} />
+      <div className="summary-foot"><small id={`summary-${index}-count`}>{textLength([item.text]).toLocaleString('ko-KR')}자</small>
+        {item.edited && <button type="button" className="text-button" onClick={() => onEdit(index, null)}>자동 문안으로 되돌리기</button>}</div>
+    </div>)}
+  </div>;
+}
+
+export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
   profile: ContestProfile;
   draft: Draft;
   findings: Finding[];
   onFinding: (finding: Finding) => void;
   ignoredCount: number;
+  onSummaryOpen: () => void;
   onIgnore: (finding: Finding) => void;
   onResetIgnored: () => void;
   changes: ReturnType<typeof changedFields>;
@@ -441,7 +465,9 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
   const labels = documentLabels(profile);
   const wording = planWording(draft);
   const pages = pageEstimate(profile, draft);
-  const summary = reviewSummary(profile.review.criteria, draft, findings.length, wording.length);
+  const summaryState = summaryCheck(draft, profile.id as ProfileId);
+  const summaryIssue = Boolean(summaryState && (summaryState.over || summaryState.pending.length));
+  const summary = reviewSummary(profile.review.criteria, draft, findings.length, wording.length, summaryIssue);
   const highFindings = findings.filter(item => item.level === 'high').length;
   const summaryText = summary.attention
     ? `보완이 필요한 항목이 ${summary.attention}개 있습니다. 내려받은 뒤 한글에서 고쳐도 되지만, 아래 항목을 먼저 확인하면 다시 고칠 일이 줄어듭니다.`
@@ -509,6 +535,11 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
             {ignoredCount > 0 && <small>‘식별 정보 아님’으로 표시한 표현 {ignoredCount}건은 목록에서 뺐습니다. <button type="button" className="text-button" onClick={onResetIgnored}>다시 점검</button></small>}
             <div className="review-actions"><button type="button" className="text-button" onClick={() => onSection('report', 'appendix')}>보고서 부록 열기</button></div>
           </li>
+          {summaryState && <li id="summary-check">
+            <div className="review-heading"><strong>요약서 확인</strong><span className={summaryIssue ? 'warn-chip' : 'ok-chip'}>{summaryIssue ? '보완 필요' : '자동 점검 통과'}</span></div>
+            <small>약 {summaryState.estimate}쪽{summaryState.limit ? ` / ${summaryState.limit.basis}` : ''}. {summaryState.pending.length ? `입력이 필요한 항목: ${summaryState.pending.join(', ')}.` : ''}{summaryState.over ? ' 분량을 줄여 주세요.' : ''}</small>
+            <div className="review-actions"><button type="button" className="text-button" onClick={onSummaryOpen}>요약서 열기</button></div>
+          </li>}
           <li id="wording-check">
             <div className="review-heading"><strong>보고서 시제 확인</strong><span className={wording.length ? 'warn-chip' : 'ok-chip'}>{wording.length ? '보완 필요' : '자동 점검 통과'}</span></div>
             {wording.length

@@ -108,6 +108,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   const [projectList, setProjectList] = useState<SavedProject[]>([]);
   const [reminderClosed, setReminderClosed] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const [revisionLater, setRevisionLater] = useState(false);
   const [updateReady, setUpdateReady] = useState(updateAvailable);
   useEffect(() => {
@@ -247,6 +248,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   }
 
   function openSection(documentKind: Kind, id: string) {
+    setSummaryOpen(false);
     setKind(documentKind);
     setSectionId(id);
     navigate('draft', 'editor-section');
@@ -280,6 +282,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     if (project.draft) {
       generated.plan = carryEdits(generated.plan, project.draft.plan);
       generated.report = carryEdits(generated.report, project.draft.report);
+      if (project.draft.summary) generated.summary = project.draft.summary;
     }
     setProject(current => ({ ...replaceDraft(current, generated, '초안 다시 만들기 전'), profileRevision: profile.revision }));
     setEvidenceConfirmation('');
@@ -297,6 +300,16 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   function openLocked() {
     navigate('setup', 'generate-draft');
     setNotice('초안을 먼저 만들어 주세요. 기본 정보를 입력하고 초안 만들기를 누르면 초안 편집과 점검·출력이 열립니다.');
+  }
+
+  function editSummary(index: number, value: string | null) {
+    setProject(current => {
+      if (!current.draft) return current;
+      const length = Math.max(index + 1, current.draft.summary?.length ?? 0);
+      const summary = Array.from({ length }, (_, i) => i === index ? value : current.draft!.summary?.[i] ?? null);
+      const { summary: _, ...rest } = current.draft;
+      return { ...current, draft: summary.some(item => item !== null) ? { ...rest, summary } : rest };
+    });
   }
 
   function editSection(section: string, text: string) {
@@ -348,6 +361,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     const generated = localDraftProvider.generate(base.inputs, base.evidence, profileId);
     generated.plan = carryEdits(generated.plan, base.plan);
     generated.report = carryEdits(generated.report, base.report);
+    if (base.summary) generated.summary = base.summary;
     setProject(current => ({ ...replaceDraft(current, generated, '기준 갱신 전'), profileRevision: profile.revision }));
     const same = JSON.stringify(base) === JSON.stringify(generated);
     setNotice(same ? '새 기준으로 초안을 다시 만들었습니다. 바뀐 문장은 없습니다.' : '새 기준으로 초안을 다시 만들었습니다. 직접 편집한 문장은 유지했고, 이전 초안은 버전 기록에 남겼습니다.');
@@ -527,14 +541,14 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       </div>}
       {ready && step === 'draft' && project.draft && <>
         {historyOpen && <VersionPanel draft={project.draft} history={project.history} kindNames={labels} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
-        <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection}
+        <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} summaryOpen={summaryOpen} onSummary={() => { setSummaryOpen(true); setFocusTarget('editor-section'); }} onSummaryEdit={editSummary} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setSummaryOpen(false); setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection}
           onSetup={() => navigate('setup')} onEvidence={() => openEvidence(kind === 'report' && sectionId === 'results' ? 'method' : 'practice')} />
         <div className="step-actions"><button type="button" className="button light" onClick={() => navigate('evidence')}>실행 기록 입력</button><button type="button" className="button primary" onClick={() => navigate('export')}>점검·출력으로 이동 <span aria-hidden="true">→</span></button></div>
       </>}
       {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} planned={project.draft ? plannedLessons(project.draft.plan) : []} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
         onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} />}
-      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onPreview={setPreview} onBackup={downloadBackup}
+      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onSummaryOpen={() => { setSummaryOpen(true); navigate('draft', 'editor-section'); }} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onPreview={setPreview} onBackup={downloadBackup}
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} />}
     </main>
     {preview && project.draft && <PrintPreview profile={profile} draft={project.draft} kind={preview} onClose={closePreview}

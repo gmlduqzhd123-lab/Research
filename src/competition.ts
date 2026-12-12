@@ -54,6 +54,8 @@ export type ContestProfile = {
   requirementsTitle?: string;
   /** Page limit of one document as the official guide states it. `appendix` says whether references and appendices count. */
   pageLimit?: { kind: 'plan' | 'report'; pages: number; appendix: boolean; basis: string };
+  /** Summary page limit from the official guide; `figures: false` means tables and figures are not allowed. */
+  summaryLimit?: { pages: number; figures: boolean; basis: string };
   exportChecks?: readonly string[];
   sources: readonly Source[];
   review: { title: string; citation: string; criteria: readonly Criterion[] };
@@ -85,6 +87,7 @@ const nationalProfiles = [
     id: 'digital-national-20-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '디지털교육연구대회', shortTitle: '디지털교육연구대회', track: '디지털 교수·학습분과 · 초등',
     edition: '2026년 제20회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
     layout: 'digital',
+    summaryLimit: { pages: 5, figures: true, basis: '요약 5쪽 이내' },
     pageLimit: { kind: 'report', pages: 20, appendix: false, basis: '본문 20쪽 이내(표지·목차·참고문헌 제외)' },
     requirements: [
       { label: '서식 3-1과 분량', detail: '본문 20쪽·요약 5쪽·참고자료 10쪽 이내. 본문 산정에서 표지·목차·참고문헌 제외. 다단 금지.' },
@@ -122,6 +125,7 @@ const nationalProfiles = [
     id: 'materials-national-57-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '전국교육자료전', shortTitle: '전국교육자료전', track: '교육자료 제작 · 초등',
     edition: '2026년도 제57회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
     layout: 'kfta',
+    summaryLimit: { pages: 1, figures: true, basis: '양식 8 요약서 A4 단면 1쪽' },
     pageLimit: { kind: 'report', pages: 30, appendix: true, basis: '설명서 30쪽 이내(참고문헌·부록 포함), 초과 시 3점 감점' },
     requirements: [
       { label: '설명서·요약서', detail: '양식 7 겉표지, 양식 8 요약서 A4 단면 1쪽. 설명서 30쪽 이내(겉·속표지, 요약서, 목차 제외 / 참고문헌·부록 포함). 초과 3점 감점.' },
@@ -194,6 +198,7 @@ const nationalProfiles = [
     id: 'field-national-70-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '전국현장교육연구대회', shortTitle: '전국현장교육연구대회', track: '교과분과 준비 · 초등',
     edition: '2026년도 제70회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
     layout: 'kfta',
+    summaryLimit: { pages: 1, figures: false, basis: '양식 3 요약서 A4 단면 1쪽, 도표 금지' },
     pageLimit: { kind: 'report', pages: 50, appendix: true, basis: '본문과 참고문헌·부록 50쪽 이내, 초과 시 3점 감점' },
     requirements: [
       { label: '연구보고서·요약서', detail: '양식 3 요약서 A4 단면 1쪽, 도표 금지. 양식 4 겉표지. 본문과 참고문헌·부록 50쪽 이내(겉·속표지, 요약서, 목차 제외). 초과 3점 감점.' },

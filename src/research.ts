@@ -30,7 +30,11 @@ export type Evidence = { lessons: Lesson[]; metrics: Metric[] };
 export type Kind = 'plan' | 'report';
 export type DataTable = { title: string; headers: [string, string, string, string]; rows: [string, string, string, string][] };
 export type Section = { id: string; title: string; paragraphs: string[]; table?: DataTable; missing?: boolean; edited?: boolean };
-export type Draft = { inputs: Research; evidence: Evidence; plan: Section[]; report: Section[] };
+export type Draft = {
+  inputs: Research; evidence: Evidence; plan: Section[]; report: Section[];
+  /** Summary items the teacher wrote, aligned with the contest's summary headings; `null` keeps the automatic text. */
+  summary?: (string | null)[];
+};
 export type DraftVersion = { id: string; savedAt: string; reason: string; draft: Draft };
 export type Project = {
   version: 2;
@@ -401,6 +405,8 @@ export function changedSections(from: Draft, to: Draft) {
       if (!before || JSON.stringify([before.paragraphs, before.table]) !== JSON.stringify([section.paragraphs, section.table])) changed.push({ kind, id: section.id, title: section.title });
     });
   }
+  // Only the teacher's summary text is stored; the automatic text follows the report sections above.
+  if (JSON.stringify(from.summary ?? []) !== JSON.stringify(to.summary ?? [])) changed.push({ kind: 'report', id: 'summary', title: '요약서' });
   return changed;
 }
 
@@ -427,10 +433,10 @@ export function criteriaForSection<T extends CriterionLike>(criteria: readonly T
 
 export const reviewDone = (status: string) => status === '기록 입력됨' || status === '비교 조건 입력됨';
 
-export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, identityFindings = 0, planPhrasesFound = 0) {
+export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, identityFindings = 0, planPhrasesFound = 0, summaryIssue = false) {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   // The identity check stays manual unless the automatic scan found something to fix.
-  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : [])];
+  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : []), ...(summaryIssue ? ['보완 필요'] : [])];
   return {
     attention: list.filter(status => status === '보완 필요').length,
     manual: list.filter(status => status === '직접 확인').length,
@@ -496,8 +502,9 @@ export function estimatePages(sections: readonly Section[]) {
 export function sectionDiffs(from: Draft, to: Draft) {
   const text = (section?: Section) => section ? [...section.paragraphs.filter(item => item.trim()), ...(section.table ? [`[표] ${section.table.title} · ${section.table.rows.length}행`, ...section.table.rows.map(cells => cells.join(' | '))] : [])] : [];
   return changedSections(from, to).map(change => {
-    const before = text(from[change.kind].find(item => item.id === change.id));
-    const after = text(to[change.kind].find(item => item.id === change.id));
+    const summaryText = (draft: Draft) => (draft.summary ?? []).map((item, index) => item === null ? `${index + 1}. (자동 문안)` : `${index + 1}. ${item}`);
+    const before = change.id === 'summary' ? summaryText(from) : text(from[change.kind].find(item => item.id === change.id));
+    const after = change.id === 'summary' ? summaryText(to) : text(to[change.kind].find(item => item.id === change.id));
     return { ...change, before: before.map(line => ({ line, changed: !after.includes(line) })), after: after.map(line => ({ line, changed: !before.includes(line) })) };
   });
 }
@@ -515,4 +522,63 @@ export function projectName(project: Pick<Project, 'name' | 'inputs'>) {
   if (tidy(project.name)) return tidy(project.name);
   if (tidy(project.inputs.title)) return tidy(project.inputs.title);
   return tidy(project.inputs.subject) ? `${project.inputs.grade ? `${project.inputs.grade}학년 ` : ''}${tidy(project.inputs.subject)} 연구` : '새 프로젝트';
+}
+
+const materialsSummary = ['제작목적', '적용대상 및 교과', '자료의 구성내용', '자료의 사용방법 및 교육적 효과'] as const;
+const digitalSummary = ['연구 배경 및 목적', '연구 방법', '연구 내용', '연구 결과', '결론 및 일반화'] as const;
+const kftaSummary = ['연구의 필요성 및 목적', '연구 대상 및 기간', '실행 내용', '검증 방법 및 결과', '결론 및 제언'] as const;
+
+/** Summary headings for contests whose report carries a summary page, otherwise null. */
+export function summaryHeadings(profileId: ProfileId): readonly string[] | null {
+  const contest = getProfile(profileId);
+  if (!contest.documents?.summaryLabel) return null;
+  return contest.documents.summaryHeadings ?? (profileId === 'materials-national-57-2026' ? materialsSummary : contest.layout === 'digital' ? digitalSummary : kftaSummary);
+}
+
+export const summaryItemChars = 175;
+
+/** Shortens text to whole sentences that fit; a single long sentence is cut with an ellipsis. */
+export function clipSentences(text: string, limit = summaryItemChars) {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= limit) return clean;
+  const sentences = clean.split(/(?<=[.!?])\s+/);
+  let kept = '';
+  for (const sentence of sentences) {
+    const next = kept ? `${kept} ${sentence}` : sentence;
+    if (next.length > limit) break;
+    kept = next;
+  }
+  return kept || `${clean.slice(0, limit - 3)}…`;
+}
+
+/** Automatic summary text drawn from the report, one item per heading. */
+export function autoSummary(draft: Draft, profileId: ProfileId) {
+  const headings = summaryHeadings(profileId) ?? [];
+  const bodyStart = draft.report[0].paragraphs[1] ?? draft.inputs.goal;
+  const reportedResult = draft.report[3].paragraphs[0];
+  const values = profileId === 'materials-national-57-2026'
+    ? [bodyStart, draft.report[1].paragraphs[0], '주자료·보조자료별 자료명과 수량 입력 필요', `${draft.report[2].paragraphs[0]} ${reportedResult}`]
+    : [bodyStart, draft.report[1].paragraphs[0], draft.report[2].paragraphs[0], reportedResult, draft.report[4].paragraphs[0]];
+  return headings.map((_, index) => clipSentences(values[index] ?? '') || '연구 내용 입력 필요');
+}
+
+/** The summary as it will be exported: the teacher's text where written, the automatic text elsewhere. */
+export function summaryItems(draft: Draft, profileId: ProfileId) {
+  const headings = summaryHeadings(profileId);
+  if (!headings) return null;
+  const auto = autoSummary(draft, profileId);
+  return headings.map((heading, index) => {
+    const written = draft.summary?.[index];
+    return { heading, text: typeof written === 'string' ? written : auto[index], edited: typeof written === 'string' };
+  });
+}
+
+/** Page estimate and open items of the summary against the contest's summary limit. */
+export function summaryCheck(draft: Draft, profileId: ProfileId) {
+  const items = summaryItems(draft, profileId);
+  if (!items) return null;
+  const limit = getProfile(profileId).summaryLimit;
+  const estimate = estimatePages([{ id: 'summary', title: '요약서', paragraphs: [researchTitle(draft.inputs)] }, ...items.map((item, index) => ({ id: `s${index}`, title: item.heading, paragraphs: item.text.split('\n') }))]);
+  const pending = items.filter(item => !item.text.trim() || /입력 필요|확정 필요/.test(item.text)).map(item => item.heading);
+  return { items, limit, estimate, pending, over: Boolean(limit && estimate > limit.pages) };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankEvidence, blankLesson, blankMetric, changedSections, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
+import { blankEvidence, blankLesson, blankMetric, changedSections, clipSentences, summaryCheck, summaryItems, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
 import type { Project } from '../src/research';
 import { parseBackup } from '../src/storage';
 import { documentLabels, getProfile, profiles } from '../src/competition';
@@ -264,4 +264,26 @@ test('keeps identity marks in backups and opens version 2 backups that predate t
   const { ignoredFindings: _, ...older } = project;
   assert.deepEqual(parseBackup(JSON.stringify(older)).ignoredFindings, []);
   assert.throws(() => parseBackup(JSON.stringify({ ...project, ignoredFindings: [1] })), /식별 정보 점검/);
+});
+
+test('builds the summary from whole sentences and keeps the teacher’s items', () => {
+  assert.equal(clipSentences('첫 문장이다. 둘째 문장이다.', 8), '첫 문장이다.');
+  assert.equal(clipSentences('가'.repeat(20), 10), `${'가'.repeat(7)}…`);
+  const id = 'field-national-70-2026';
+  const draft = localDraftProvider.generate(contestExamples[id]!, blankEvidence, id);
+  const items = summaryItems(draft, id)!;
+  assert.equal(items.length, 5);
+  assert.ok(items.every(item => !item.edited && item.text.length <= 175));
+  assert.equal(summaryItems(draft, 'elementary-jeonnam-2026-draft-v1'), null);
+  const edited = { ...draft, summary: [null, '직접 쓴 대상과 기간'] };
+  assert.equal(summaryItems(edited, id)![1].text, '직접 쓴 대상과 기간');
+  assert.equal(summaryItems(edited, id)![1].edited, true);
+  assert.equal(summaryItems(edited, id)![0].text, items[0].text);
+  const check = summaryCheck({ ...draft, summary: Array(5).fill('가'.repeat(1400)) }, id)!;
+  assert.equal(check.limit!.pages, 1);
+  assert.equal(check.over, true);
+  assert.deepEqual(changedSections(draft, edited).map(item => item.id), ['summary']);
+  const restored = parseBackup(JSON.stringify({ ...blankProject, profileId: id, inputs: contestExamples[id], draft: edited }));
+  assert.deepEqual(restored.draft!.summary, [null, '직접 쓴 대상과 기간']);
+  assert.throws(() => parseBackup(JSON.stringify({ ...blankProject, profileId: id, inputs: contestExamples[id], draft: { ...draft, summary: [3] } })), /문서 구조/);
 });
