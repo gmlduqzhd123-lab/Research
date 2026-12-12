@@ -135,6 +135,9 @@ summary { cursor: pointer; }
 .announcements:not(:empty) { display: grid; gap: 7px; margin-bottom: 16px; }
 .inline-note { background: #edf4ff; border: 1px solid #dce9ff; border-radius: 9px; padding: 10px 12px; color: #2b4d87; font-size: 13px; line-height: 1.55; }
 .alert-note { background: #fff7e9; border-color: #f1e1bf; color: #784717; }
+.lesson-issues { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.lesson-issues li { background: #edf4ff; border: 1px solid #dce9ff; border-radius: 9px; padding: 8px 12px; color: #2b4d87; font-size: 13px; line-height: 1.55; }
+.lesson-issues li.alert-note { background: #fff7e9; border-color: #f1e1bf; color: #784717; }
 .empty-box { border: 1px dashed #ccd7eb; background: #fafcff; border-radius: 10px; text-align: center; padding: 20px 8px; color: var(--muted); font-size: 13px; }
 .lesson { border-top: 1px solid var(--line); padding-top: 13px; margin-top: 13px; }
 .lesson-head, .editor-actions { display: flex; gap: 8px; justify-content: space-between; align-items: center; font-size: 13px; margin-bottom: 10px; }

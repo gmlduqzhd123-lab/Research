@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankEvidence, blankLesson, blankMetric, changedSections, clipSentences, summaryCheck, summaryItems, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
+import { lessonDateIssues, blankEvidence, blankLesson, blankMetric, changedSections, clipSentences, summaryCheck, summaryItems, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
 import { newProject, type Project } from '../src/research';
 import type { ProfileId } from '../src/competition';
 import { makeFullBackup, parseBackup, parseFullBackup, planRestore, projectLimit } from '../src/storage';
@@ -30,6 +30,18 @@ test('only computes a difference for comparable measurements', () => {
   assert.equal(summarizeMetric({ ...matched, sameGroup: false }).difference, null);
   const outcomes = reportEvidence({ ...blankEvidence, metrics: [{ ...matched, unit: '%', after: '101' }] });
   assert.equal(outcomes.find(section => section.id === 'results')?.table, undefined);
+});
+
+test('holds back a comparison whose valid count is larger than the class', () => {
+  const matched = { ...blankMetric, label: '설명 점수', unit: '점', before: '2.3', after: '3.2', beforeN: '24', afterN: '24', sameGroup: true };
+  assert.equal(summarizeMetric(matched, '24').comparable, true);
+  assert.equal(summarizeMetric(matched, '').comparable, true, 'an undecided class size does not block');
+  const over = summarizeMetric({ ...matched, beforeN: '52', afterN: '52' }, '26');
+  assert.equal(over.overClass, true);
+  assert.equal(over.difference, null);
+  const results = reportEvidence({ ...blankEvidence, metrics: [{ ...matched, beforeN: '52', afterN: '52' }] }, undefined, [], '26').find(section => section.id === 'results')!;
+  assert.match(results.paragraphs.join(' '), /유효 인원 확인 필요: 설명 점수 지표의 유효 인원이 연구 대상 인원\(26명\)보다 많다/);
+  assert.equal(results.missing, true);
 });
 
 test('refreshes the report evidence sections while preserving original edits', () => {
@@ -317,4 +329,21 @@ test('a full backup restores every contest without overwriting written work or a
   const full = Array.from({ length: projectLimit }, (_, i) => ({ slot: i ? `${D}#f${i}` : D, project: written(D, `기존 ${i}`) }));
   assert.equal(planRestore(full, restored, id).overLimit, 2);
   assert.throws(() => parseFullBackup(JSON.stringify({ kind: 'research-studio-all-projects', version: 1, projects: [{ version: 9 }] })));
+});
+
+test('points out lesson dates that a reviewer would question', () => {
+  const planned = ['1차시 출발점 확인', '2차시 근거 찾기', '3차시 질문 응답'];
+  const lesson = (id: string, plannedLesson: string, date: string, status: 'done' | 'changed' | 'skipped' = 'done') => ({ ...blankLesson, id, planned: plannedLesson, date, status, activity: '활동' });
+  assert.deepEqual(lessonDateIssues([lesson('a', planned[0], '2026-11-02'), lesson('b', planned[1], '2026-11-09')], planned, '2026-12-01'), []);
+  const issues = lessonDateIssues([
+    lesson('a', planned[0], '2026-11-10'),
+    lesson('b', planned[1], '2026-11-03'),
+    lesson('c', planned[2], '2026-12-20'),
+    lesson('d', planned[2], '2026-11-24', 'changed'),
+    lesson('e', '', '2026-12-30', 'skipped'),
+  ], planned, '2026-12-01');
+  assert.deepEqual(issues.map(item => [item.lessonId, item.level]), [['b', 'fix'], ['c', 'fix'], ['c', 'note'], ['d', 'note']]);
+  assert.match(issues[0].message, /1차시 출발점 확인 뒤인데 실행일이 더 이릅니다/);
+  assert.match(issues[1].message, /오늘 이후/);
+  assert.match(issues[2].message, /기록 4에서도/);
 });

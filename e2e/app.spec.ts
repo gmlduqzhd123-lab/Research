@@ -366,3 +366,26 @@ test('모든 대회의 프로젝트를 한 파일로 백업해 다른 브라우�
   await expect(other.getByText('전체 백업에서 새로 추가할 프로젝트가 없습니다.', { exact: false })).toBeVisible();
   await other.close();
 });
+
+test('학급 인원보다 많은 유효 인원과 어긋난 수업 날짜를 바로 알려 준다', async ({ page }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await recordEvidence(page);
+  await page.getByLabel('사전 유효 인원').first().fill('52');
+  await page.getByLabel('사후 유효 인원').first().fill('52');
+  await expect(page.locator('#metric-0-over')).toContainText('연구 기본 정보의 인원(24명)보다 많습니다');
+
+  await page.getByRole('button', { name: '+ 기록 추가' }).click();
+  await page.locator('#lesson-1-planned').selectOption({ index: 1 });
+  await page.locator('#lesson-1-date').fill('2099-03-02');
+  await page.locator('#lesson-1-activity').fill('가상 활동');
+  await expect(page.locator('#lesson-1-issues')).toContainText('실행일이 오늘 이후입니다');
+  await page.locator('#apply-evidence').click();
+  await expect(page.locator('#evidence-confirmation')).toBeVisible();
+
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#date-check')).toContainText('보완 필요');
+  await expect(page.locator('#date-check')).toContainText('기록 2');
+  await page.locator('.preview-row button').last().click();
+  await expect(page.locator('.paper')).toContainText('유효 인원 확인 필요: 가상 설명 점수 지표의 유효 인원이 연구 대상 인원(24명)보다 많다.');
+});

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { findingKey, type Finding } from './privacy';
-import { blankLesson, blankMetric, changedSections, summaryCheck, pageEstimate, planWording, plannedStatus, sectionDiffs, historyLimit, lessonStatusLabels, metricLimit, newId, type DraftVersion, type LessonStatus, chapterTitles, commonReviewStatuses, criteriaForSection, criterionTargets, evidenceEntered, exportBlocker, missingGuides, researchFieldLabels, researchTitle, reviewDone, reviewSummary, sectionLinks, summarizeMetric, textLength, type changedFields, type Draft, type Evidence, type Kind, type Lesson, type Metric, type Research, type Section } from './research';
+import { blankLesson, blankMetric, changedSections, summaryCheck, pageEstimate, planWording, plannedStatus, sectionDiffs, historyLimit, lessonDateIssues, lessonStatusLabels, plannedLessons, metricLimit, newId, type DraftVersion, type LessonStatus, chapterTitles, commonReviewStatuses, criteriaForSection, criterionTargets, evidenceEntered, exportBlocker, missingGuides, researchFieldLabels, researchTitle, reviewDone, reviewSummary, sectionLinks, summarizeMetric, textLength, type changedFields, type Draft, type Evidence, type Kind, type Lesson, type Metric, type Research, type Section } from './research';
 import { documentLabels, profiles, type ContestProfile, type ProfileId } from './competition';
 
 type FieldProps = { label: string; inputId?: string; error?: string; children: (id: string) => ReactNode; wide?: boolean; required?: boolean };
@@ -154,9 +154,9 @@ export function ResearchForm({ profile, values, errors, onChange, onExample, onS
   </form>;
 }
 
-function MetricFields({ metric, index, onChange, onRemove }: { metric: Metric; index: number; onChange: (metric: Metric) => void; onRemove: () => void }) {
+function MetricFields({ metric, index, classSize, onChange, onRemove }: { metric: Metric; index: number; classSize: string; onChange: (metric: Metric) => void; onRemove: () => void }) {
   const update = <K extends keyof Metric>(key: K, value: Metric[K]) => onChange({ ...metric, [key]: value });
-  const { comparable, validValues, difference } = summarizeMetric(metric);
+  const { comparable, validValues, difference, overClass } = summarizeMetric(metric, classSize);
   return <div className="lesson metric">
     <div className="lesson-head"><strong>지표 {index + 1}</strong><button type="button" className="text-button" aria-label={`지표 ${index + 1} 삭제`} onClick={onRemove}>삭제</button></div>
     <div className="field-grid">
@@ -166,13 +166,15 @@ function MetricFields({ metric, index, onChange, onRemove }: { metric: Metric; i
       <Field label="결측·제외 기준" wide inputId={`metric-${index}-missing`}>{id => <input id={id} value={metric.missing} maxLength={200} placeholder="예: 사후 검사 결석 2명은 사전·사후 모두에서 제외" onChange={e => update('missing', e.target.value)} />}</Field>
     </div>
     <label className="check-field"><input type="checkbox" checked={metric.sameGroup} onChange={e => update('sameGroup', e.target.checked)} /> 같은 학생을 동일한 지표와 단위로 비교했습니다.</label>
-    {metric.before && metric.after && <div className="inline-note" role="status">{comparable ? `사후 − 사전: ${difference! > 0 ? '+' : ''}${difference}${metric.unit.trim() === '%' ? '%p' : ` ${metric.unit}`}` : (validValues ? '비교 조건을 확인하기 전까지 변화량 해석을 보류합니다.' : '집계값과 단위를 확인해 주세요.')}</div>}
+    {overClass && <div className="inline-note alert-note" id={`metric-${index}-over`}>유효 인원이 연구 기본 정보의 인원({classSize.trim()}명)보다 많습니다. 다른 학급의 집계가 섞이지 않았는지 확인해 주세요. 확인 전까지 변화량을 비교하지 않습니다.</div>}
+    {metric.before && metric.after && !overClass && <div className="inline-note" role="status">{comparable ? `사후 − 사전: ${difference! > 0 ? '+' : ''}${difference}${metric.unit.trim() === '%' ? '%p' : ` ${metric.unit}`}` : (validValues ? '비교 조건을 확인하기 전까지 변화량 해석을 보류합니다.' : '집계값과 단위를 확인해 주세요.')}</div>}
   </div>;
 }
 
-export function EvidenceForm({ profile, evidence, planned, hasDraft, inputsChanged, pending, saveLabel, confirmation, onChange, onApply, onSetup, onSection, onBackup }: {
+export function EvidenceForm({ profile, evidence, classSize, planned, hasDraft, inputsChanged, pending, saveLabel, confirmation, onChange, onApply, onSetup, onSection, onBackup }: {
   profile: ContestProfile;
   evidence: Evidence;
+  classSize: string;
   planned: readonly string[];
   hasDraft: boolean;
   inputsChanged: boolean;
@@ -207,6 +209,7 @@ export function EvidenceForm({ profile, evidence, planned, hasDraft, inputsChang
     requestAnimationFrame(() => document.getElementById(target)?.focus());
   };
   const coverage = plannedStatus(evidence, planned);
+  const dateIssues = lessonDateIssues(evidence.lessons, planned);
   const updateLesson = <K extends keyof Lesson>(lessonId: string, key: K, value: Lesson[K]) => change({ ...evidence, lessons: evidence.lessons.map(lesson => lesson.id === lessonId ? { ...lesson, [key]: value } : lesson) });
   const nextPlanned = planned.find(item => !evidence.lessons.some(lesson => lesson.planned === item)) ?? '';
   const entered = evidenceEntered(evidence);
@@ -248,18 +251,21 @@ export function EvidenceForm({ profile, evidence, planned, hasDraft, inputsChang
             <Field label="실행 상태" inputId={`lesson-${index}-status`}>{id => <select id={id} value={lesson.status} onChange={e => updateLesson(lesson.id, 'status', e.target.value as LessonStatus)}>
               {(Object.keys(lessonStatusLabels) as LessonStatus[]).map(key => <option key={key} value={key}>{lessonStatusLabels[key]}</option>)}
             </select>}</Field>
-            <Field label={lesson.status === 'skipped' ? '예정일' : '실행일'} inputId={`lesson-${index}-date`}>{id => <input type="date" id={id} value={lesson.date} onChange={e => updateLesson(lesson.id, 'date', e.target.value)} />}</Field>
+            <Field label={lesson.status === 'skipped' ? '예정일' : '실행일'} inputId={`lesson-${index}-date`}>{id => <input type="date" id={id} value={lesson.date} aria-describedby={dateIssues.some(item => item.index === index) ? `lesson-${index}-issues` : undefined} onChange={e => updateLesson(lesson.id, 'date', e.target.value)} />}</Field>
             <Field label={lesson.status === 'skipped' ? '계획했던 활동' : '수업 활동'} inputId={`lesson-${index}-activity`}>{id => <input id={id} maxLength={180} value={lesson.activity} placeholder="예: 증거를 골라 모둠에서 비교하기" onChange={e => updateLesson(lesson.id, 'activity', e.target.value)} />}</Field>
             {lesson.status !== 'done' && <Field label={lesson.status === 'skipped' ? '실행하지 못한 이유' : '바꾼 점과 이유'} inputId={`lesson-${index}-note`} wide>{id => <input id={id} maxLength={300} value={lesson.note} placeholder={lesson.status === 'skipped' ? '예: 학교 행사로 차시 취소, 다음 주에 통합 운영' : '예: 모둠 토의 시간을 늘리고 개인 기록지를 줄임'} onChange={e => updateLesson(lesson.id, 'note', e.target.value)} />}</Field>}
             {lesson.status !== 'skipped' && <Field label="관찰 내용" inputId={`lesson-${index}-observation`} wide>{id => <textarea id={id} rows={2} maxLength={500} value={lesson.observation} placeholder="개인 식별 정보 없이 관찰한 행동을 적어 주세요." onChange={e => updateLesson(lesson.id, 'observation', e.target.value)} />}</Field>}
           </div>
+          {dateIssues.some(item => item.index === index) && <ul className="lesson-issues" id={`lesson-${index}-issues`}>
+            {dateIssues.filter(item => item.index === index).map((item, i) => <li key={i} className={item.level === 'fix' ? 'alert-note' : undefined}>{item.message}</li>)}
+          </ul>}
         </div>)}
       </section>
       <section className="surface">
         <div className="card-heading"><div><h2 id="metric-heading" tabIndex={-1}>사전·사후 집계</h2><p>같은 기준으로 측정한 실제 집계값과 유효 인원을 지표별로 기록합니다. 최대 {metricLimit}개까지 넣을 수 있습니다.</p></div>
           <button id="add-metric" type="button" className="button light" disabled={evidence.metrics.length >= metricLimit} onClick={() => change({ ...evidence, metrics: [...evidence.metrics, { ...blankMetric, id: newId() }] })}>+ 지표 추가</button></div>
         {evidence.metrics.length === 0 && <div className="empty-box">등록한 지표가 없습니다. ‘+ 지표 추가’로 사전·사후에 같은 기준으로 잰 값을 적어 주세요.</div>}
-        {evidence.metrics.map((metric, index) => <MetricFields key={metric.id} metric={metric} index={index}
+        {evidence.metrics.map((metric, index) => <MetricFields key={metric.id} metric={metric} index={index} classSize={classSize}
           onChange={next => change({ ...evidence, metrics: evidence.metrics.map(item => item.id === metric.id ? next : item) })}
           onRemove={() => removeMetric(index)} />)}
         <div className="evidence-actions">
@@ -308,7 +314,7 @@ function SectionGuide({ profile, draft, kind, section, onSetup, onEvidence }: {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   const lessons = draft.evidence.lessons.filter(lesson => lesson.activity.trim());
   const labelled = draft.evidence.metrics.filter(metric => metric.label.trim());
-  const comparableCount = labelled.filter(metric => summarizeMetric(metric).comparable).length;
+  const comparableCount = labelled.filter(metric => summarizeMetric(metric, draft.inputs.count).comparable).length;
   return <aside className="section-guide" aria-label="이 절의 기준과 근거">
     <h3>이 절의 기준과 근거</h3>
     {links && <p className="guide-basis">{basisText[links.basis]}</p>}
@@ -467,7 +473,9 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
   const pages = pageEstimate(profile, draft);
   const summaryState = summaryCheck(draft, profile.id as ProfileId);
   const summaryIssue = Boolean(summaryState && (summaryState.over || summaryState.pending.length));
-  const summary = reviewSummary(profile.review.criteria, draft, findings.length, wording.length, summaryIssue);
+  const dateIssues = lessonDateIssues(draft.evidence.lessons, plannedLessons(draft.plan));
+  const dateFixes = dateIssues.filter(item => item.level === 'fix');
+  const summary = reviewSummary(profile.review.criteria, draft, findings.length, wording.length, summaryIssue, dateFixes.length);
   const highFindings = findings.filter(item => item.level === 'high').length;
   const summaryText = summary.attention
     ? `보완이 필요한 항목이 ${summary.attention}개 있습니다. 내려받은 뒤 한글에서 고쳐도 되지만, 아래 항목을 먼저 확인하면 다시 고칠 일이 줄어듭니다.`
@@ -539,6 +547,16 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
             <div className="review-heading"><strong>요약서 확인</strong><span className={summaryIssue ? 'warn-chip' : 'ok-chip'}>{summaryIssue ? '보완 필요' : '자동 점검 통과'}</span></div>
             <small>약 {summaryState.estimate}쪽{summaryState.limit ? ` / ${summaryState.limit.basis}` : ''}. {summaryState.pending.length ? `입력이 필요한 항목: ${summaryState.pending.join(', ')}.` : ''}{summaryState.over ? ' 분량을 줄여 주세요.' : ''}</small>
             <div className="review-actions"><button type="button" className="text-button" onClick={onSummaryOpen}>요약서 열기</button></div>
+          </li>}
+          {draft.evidence.lessons.some(lesson => lesson.date) && <li id="date-check">
+            <div className="review-heading"><strong>수업 날짜 확인</strong><span className={dateFixes.length ? 'warn-chip' : 'ok-chip'}>{dateFixes.length ? '보완 필요' : '자동 점검 통과'}</span></div>
+            {dateIssues.length
+              ? <ul className="finding-list">{dateIssues.slice(0, 8).map((item, index) => <li key={index}>
+                <span className={item.level === 'fix' ? 'warn-chip' : 'status-pill'}>기록 {item.index + 1}</span>
+                <span className="finding-text"><small>{item.message}</small></span>
+                <span className="finding-actions"><button type="button" className="text-button" onClick={() => onEvidence('practice')}>열기</button></span>
+              </li>)}</ul>
+              : <small>오늘 이후의 실행일, 계획 순서와 어긋난 실행일, 두 번 고른 계획 차시가 없습니다.</small>}
           </li>}
           <li id="wording-check">
             <div className="review-heading"><strong>보고서 시제 확인</strong><span className={wording.length ? 'warn-chip' : 'ok-chip'}>{wording.length ? '보완 필요' : '자동 점검 통과'}</span></div>
