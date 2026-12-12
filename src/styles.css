@@ -314,9 +314,9 @@ th { background: #ecf2ff; color: #2f4a7d; }
 .revision-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
 
 /* 인쇄·PDF 미리보기 */
-.preview-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 12px; font-size: 13px; font-weight: 700; }
-.preview-row > span { margin-right: auto; }
-.preview-row small { margin-left: 6px; font-weight: 500; color: var(--muted); }
+.preview-row, .docx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 12px; font-size: 13px; font-weight: 700; }
+.preview-row > span, .docx-row > span { margin-right: auto; }
+.preview-row small, .docx-row small { margin-left: 6px; font-weight: 500; color: var(--muted); }
 body.has-preview { overflow: hidden; }
 .print-preview { position: fixed; inset: 0; z-index: 50; overflow: auto; background: #dfe5ef; padding: 0 16px 40px; }
 .print-toolbar { position: sticky; top: 0; z-index: 1; max-width: 794px; margin: 0 auto 18px; padding: 14px 0; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-start; background: #dfe5ef; }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { download, goToStep, makeExampleDraft, readHwpx, recordEvidence, startContest, storedProjects } from './helpers';
+import { download, goToStep, makeExampleDraft, readDocx, readHwpx, recordEvidence, startContest, storedProjects } from './helpers';
 
 const contests = [
   { id: 'jeonnam', title: '수업혁신사례연구대회', plan: '연구계획서', report: '연구보고서', practice: '실제 수업 운영' },
@@ -31,6 +31,13 @@ for (const contest of contests) {
     expect(report.preview).toMatchSnapshot(`${contest.id}-report.txt`);
     expect(plan.body).toMatchSnapshot(`${contest.id}-plan-body.txt`);
     expect(report.body).toMatchSnapshot(`${contest.id}-report-body.txt`);
+    // The Word file carries the same paragraphs and tables in the same order as the HWPX file.
+    const planDocx = await readDocx(page, await download(page, () => page.getByRole('button', { name: `${contest.plan} DOCX` }).click()));
+    const reportDocx = await readDocx(page, await download(page, () => page.getByRole('button', { name: `${contest.report} DOCX` }).click()));
+    // The HWPX forms keep their header and page-number text inside the first paragraph; the Word file has them in its footer.
+    const withoutHeader = (body: string) => body.replace(/^(?:연구대회 작업실 · |쪽 )/, '');
+    expect(planDocx).toBe(withoutHeader(plan.body));
+    expect(reportDocx).toBe(withoutHeader(report.body));
     expect(errors).toEqual([]);
   });
 }

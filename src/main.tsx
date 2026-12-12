@@ -407,16 +407,19 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     setFocusTarget('evidence-confirmation');
   }
 
-  async function download(kind: Kind) {
+  async function download(kind: Kind, format: 'hwpx' | 'docx' = 'hwpx') {
     if (!project.draft || exportBlocker(kind, changes) || busy) return;
     setBusy(kind);
     try {
-      // The HWPX writer and its templates load only when a teacher downloads a file.
-      const exporter = await import('./hwpx').catch(() => { throw new Error('파일 생성 모듈을 불러오지 못했습니다. 새 버전이 배포되었을 수 있으니 새로고침한 뒤 다시 시도해 주세요.'); });
-      downloadFile(await exporter.makeHwpx(project.draft, kind, profileId), `${profile.title} ${labels[kind]}.hwpx`);
-      setNotice(`${labels[kind]} HWPX를 내려받았습니다.`);
+      // The writers and their templates load only when a teacher downloads a file.
+      const missing = () => { throw new Error('파일 생성 모듈을 불러오지 못했습니다. 새 버전이 배포되었을 수 있으니 새로고침한 뒤 다시 시도해 주세요.'); };
+      const file = format === 'hwpx'
+        ? await (await import('./hwpx').catch(missing)).makeHwpx(project.draft, kind, profileId)
+        : await (await import('./docx').catch(missing)).makeDocx(project.draft, kind, profileId);
+      downloadFile(file, `${profile.title} ${labels[kind]}.${format}`);
+      setNotice(`${labels[kind]} ${format.toUpperCase()}를 내려받았습니다.`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '한글 파일 생성에 실패했습니다.');
+      setNotice(error instanceof Error ? error.message : '파일 생성에 실패했습니다.');
     } finally { setBusy(null); }
   }
 
@@ -553,7 +556,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} classSize={project.inputs.count} planned={project.draft ? plannedLessons(project.draft.plan) : []} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
         onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} />}
-      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onSummaryOpen={() => { setSummaryOpen(true); navigate('draft', 'editor-section'); }} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onPreview={setPreview} onBackup={downloadBackup}
+      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onSummaryOpen={() => { setSummaryOpen(true); navigate('draft', 'editor-section'); }} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onDocx={kind => download(kind, 'docx')} onPreview={setPreview} onBackup={downloadBackup}
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} />}
     </main>
     {preview && project.draft && <PrintPreview profile={profile} draft={project.draft} kind={preview} onClose={closePreview}

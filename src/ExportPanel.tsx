@@ -3,7 +3,7 @@ import { sectionsToRecheck, summaryCheck, pageEstimate, planWording, lessonDateI
 import { aiUseStatus, documentLabels, type ContestProfile, type ProfileId } from './competition';
 import { profileStatus } from './ContestBar';
 
-export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
+export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onDocx, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
   profile: ContestProfile;
   draft: Draft;
   findings: Finding[];
@@ -16,6 +16,7 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
   busy: Kind | null;
   lastBackup: string;
   onDownload: (kind: Kind) => void;
+  onDocx: (kind: Kind) => void;
   onPreview: (kind: Kind) => void;
   onBackup: () => void;
   onSetup: () => void;
@@ -61,6 +62,7 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
         <strong>{labels[pages.kind]} 분량 추정 약 {pages.estimate}쪽</strong> / {pages.basis}
         <small>앱에 있는 본문을 11pt·줄 간격 140%로 가정해 계산한 값입니다. 한글에서 그림과 표를 넣은 뒤 최종 쪽수를 확인하세요.</small>
       </p>}
+      <div className="docx-row"><span>Word(DOCX) <small>같은 내용을 Word 편집용으로 내려받습니다. 대회가 정한 제출 형식을 먼저 확인하세요.</small></span>{(['plan', 'report'] as const).map(kind => <button key={kind} type="button" className="text-button" disabled={Boolean(busy) || Boolean(exportBlocker(kind, changes))} onClick={() => onDocx(kind)}>{labels[kind]} DOCX</button>)}</div>
       <div className="preview-row"><span>인쇄·PDF <small>화면에서 확인하고 PDF로 저장합니다.</small></span>{(['plan', 'report'] as const).map(kind => <button key={kind} type="button" className="text-button" onClick={() => onPreview(kind)}>{labels[kind]} 미리보기</button>)}</div>
       {changes.inputs && <button type="button" className="button light export-action" onClick={onSetup}>기본 정보 반영하러 가기</button>}
       {!changes.inputs && changes.evidence && <button type="button" className="button light export-action" onClick={() => onEvidence('apply')}>실행 기록 반영하러 가기</button>}
