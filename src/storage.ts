@@ -1,5 +1,6 @@
 import { getProfile, isProfileId, profile, profiles, type ProfileId } from './competition';
-import { evidenceEntered, blankLesson, blankMetric, historyLimit, metricLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type Research } from './research';
+import { isPeerReview, reviewLimit, type PeerReview } from './review';
+import { evidenceEntered, blankLesson, blankMetric, historyLimit, metricLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type ProjectStats, type Research } from './research';
 
 export type Snapshot = { revision: number; project: Project; savedAt?: string };
 const databaseName = 'elementary-research-studio-v1';
@@ -273,10 +274,18 @@ export function parseBackup(text: string): Project {
   }
   const name = value.name ?? '';
   if (typeof name !== 'string' || name.length > 80) throw new Error('백업의 프로젝트 이름을 확인해 주세요.');
+  // Peer comments and the teacher's own timing were added later still; both are optional.
+  const reviews = value.reviews;
+  if (reviews !== undefined && (!Array.isArray(reviews) || reviews.length > reviewLimit || !reviews.every(isPeerReview))) throw new Error('백업의 동료 검토 의견을 확인해 주세요.');
+  const stats = value.stats;
+  const day = (item: unknown) => item === undefined || (typeof item === 'string' && item.length <= 40);
+  if (stats !== undefined && !(record(stats) && day(stats.startedAt) && day(stats.firstDraftAt)
+    && (stats.exported === undefined || (record(stats.exported) && day(stats.exported.plan) && day(stats.exported.report))))) throw new Error('백업의 작성 기록을 확인해 주세요.');
   return {
     version: 2, profileId, profileRevision: value.profileRevision, inputs: value.inputs as Research, evidence: value.evidence as Evidence, draft,
     history: history.map(item => ({ ...(item as DraftVersion), draft: readDraft((item as Record<string, unknown>).draft, 2) })),
     ignoredFindings: ignored as string[], name,
+    ...(reviews ? { reviews: reviews as PeerReview[] } : {}), ...(stats ? { stats: stats as ProjectStats } : {}),
   };
 }
 

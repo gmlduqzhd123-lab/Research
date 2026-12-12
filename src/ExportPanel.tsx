@@ -1,9 +1,10 @@
 import type { Finding } from './privacy';
+import type { PeerReview } from './review';
 import { sectionsToRecheck, summaryCheck, pageEstimate, planWording, lessonDateIssues, plannedLessons, commonReviewStatuses, criterionTargets, exportBlocker, reviewDone, reviewSummary, type changedFields, type Draft, type Kind } from './research';
 import { aiUseStatus, documentLabels, type ContestProfile, type ProfileId } from './competition';
 import { profileStatus } from './ContestBar';
 
-export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onDocx, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
+export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onDocx, reviews, onReviewRequest, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
   profile: ContestProfile;
   draft: Draft;
   findings: Finding[];
@@ -17,6 +18,7 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
   lastBackup: string;
   onDownload: (kind: Kind) => void;
   onDocx: (kind: Kind) => void;
+  reviews: readonly PeerReview[]; onReviewRequest: () => void;
   onPreview: (kind: Kind) => void;
   onBackup: () => void;
   onSetup: () => void;
@@ -63,6 +65,7 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
         <small>앱에 있는 본문을 11pt·줄 간격 140%로 가정해 계산한 값입니다. 한글에서 그림과 표를 넣은 뒤 최종 쪽수를 확인하세요.</small>
       </p>}
       <div className="docx-row"><span>Word(DOCX) <small>같은 내용을 Word 편집용으로 내려받습니다. 대회가 정한 제출 형식을 먼저 확인하세요.</small></span>{(['plan', 'report'] as const).map(kind => <button key={kind} type="button" className="text-button" disabled={Boolean(busy) || Boolean(exportBlocker(kind, changes))} onClick={() => onDocx(kind)}>{labels[kind]} DOCX</button>)}</div>
+      <div className="docx-row peer-row"><span>동료 검토 <small>본문만 담은 검토 요청 파일을 보내고, 받은 의견 파일은 프로젝트 메뉴의 ‘백업 불러오기’로 엽니다.</small></span><button type="button" className="text-button" onClick={onReviewRequest}>검토 요청 파일 내려받기</button></div>
       <div className="preview-row"><span>인쇄·PDF <small>화면에서 확인하고 PDF로 저장합니다.</small></span>{(['plan', 'report'] as const).map(kind => <button key={kind} type="button" className="text-button" onClick={() => onPreview(kind)}>{labels[kind]} 미리보기</button>)}</div>
       {changes.inputs && <button type="button" className="button light export-action" onClick={onSetup}>기본 정보 반영하러 가기</button>}
       {!changes.inputs && changes.evidence && <button type="button" className="button light export-action" onClick={() => onEvidence('apply')}>실행 기록 반영하러 가기</button>}
@@ -130,6 +133,21 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
               </li>)}</ul>
               : <small>오늘 이후의 실행일, 계획 순서와 어긋난 실행일, 연구 대상보다 많은 참여 인원, 두 번 고른 계획 차시가 없습니다.</small>}
           </li>}
+          {reviews.length > 0 && (() => {
+            const open = reviews.flatMap(review => review.comments.filter(item => !item.resolved).map(item => ({ ...item, reviewer: review.reviewer || '동료' })));
+            return <li id="peer-check">
+              <div className="review-heading"><strong>동료 검토 의견</strong><span className={open.length ? 'status-pill' : 'ok-chip'}>{open.length ? `확인 전 ${open.length}건` : '모두 확인'}</span></div>
+              <small>{reviews.length}명에게서 받은 의견 {reviews.reduce((sum, review) => sum + review.comments.length, 0)}건 중 {open.length}건을 아직 반영하거나 확인하지 않았습니다.</small>
+              {open.length > 0 && <ul className="finding-list">{open.slice(0, 8).map((item, index) => {
+                const section = draft[item.kind].find(entry => entry.id === item.sectionId);
+                return <li key={index}>
+                  <span className="status-pill">{labels[item.kind]}</span>
+                  <span className="finding-text">{section?.title ?? '삭제된 절'}<small>{item.reviewer}: {item.text.length > 80 ? `${item.text.slice(0, 80)}…` : item.text}</small></span>
+                  {section && <span className="finding-actions"><button type="button" className="text-button" onClick={() => onSection(item.kind, item.sectionId)}>열기</button></span>}
+                </li>;
+              })}</ul>}
+            </li>;
+          })()}
           <li id="ai-check">
             <div className="review-heading"><strong>생성형 AI 활용 조건</strong><span className={ai.confirmed ? 'ok-chip' : 'status-pill'}>{ai.confirmed ? '조건 확인됨' : '직접 확인'}</span></div>
             <small>{ai.confirmed ? `${ai.text} (${ai.basis})` : ai.text} 이 앱의 초안은 교과별 문장 틀로 만든 검토용이므로, 제출 문장은 선생님의 실제 수업과 판단으로 고쳐 써야 합니다.</small>

@@ -431,3 +431,34 @@ test('고친 절의 근거가 바뀌면 재확인을 요청하고, 참여 인원
   expect(report.preview).toContain('(산출물: 부록 3 활동지)');
   expect(report.preview).toContain('2026. 11. 27. 측정');
 });
+
+test('검토 요청 파일을 동료가 열어 의견을 쓰고, 작성자가 의견 파일을 불러와 절마다 확인한다', async ({ page, browser }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /점검·출력/);
+  const request = await download(page, () => page.getByRole('button', { name: '검토 요청 파일 내려받기' }).click());
+  expect(JSON.parse(request.toString('utf8')).kind).toBe('research-studio-review-request');
+
+  const colleague = await browser.newPage();
+  await startContest(colleague, '전국현장교육연구대회');
+  await colleague.getByRole('button', { name: /^프로젝트/ }).click();
+  await colleague.locator('input[type=file]').setInputFiles({ name: 'request.json', mimeType: 'application/json', buffer: request });
+  const review = colleague.getByRole('dialog', { name: /동료 검토/ });
+  await expect(review).toContainText('디지털교육연구대회');
+  await review.getByLabel('검토자 표시(선택)').fill('동학년 교사');
+  await colleague.locator('#comment-report-results').fill('사후 검사 문항을 부록에 넣어 주세요.');
+  const reply = await download(colleague, () => review.getByRole('button', { name: /의견 파일 내려받기/ }).click());
+  await colleague.close();
+
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'reply.json', mimeType: 'application/json', buffer: reply });
+  await expect(page.getByText('동학년 교사의 검토 의견 1건을 불러왔습니다.', { exact: false })).toBeVisible();
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#peer-check')).toContainText('확인 전 1건');
+  await page.locator('#peer-check').getByRole('button', { name: '열기' }).click();
+  await expect(page.locator('#peer-comments')).toContainText('사후 검사 문항을 부록에 넣어 주세요.');
+  await page.locator('#peer-comments').getByLabel('반영했거나 확인함').check();
+  await expect(page.locator('#peer-comments')).toContainText('모두 반영');
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#peer-check')).toContainText('모두 확인');
+});

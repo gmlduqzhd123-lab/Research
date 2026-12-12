@@ -1,4 +1,5 @@
 import { getProfile, profile, type ContestProfile, type ProfileId } from './competition';
+import type { PeerReview } from './review';
 
 export type Research = {
   title: string;
@@ -65,7 +66,12 @@ export type Project = {
   ignoredFindings: string[];
   /** The teacher's own name for the project; empty means one is made from the inputs. */
   name: string;
+  /** Colleagues' comments loaded from review files, newest first. */
+  reviews?: PeerReview[];
+  /** When the teacher reached each step; kept in this browser and the backup only, never sent anywhere. */
+  stats?: ProjectStats;
 };
+export type ProjectStats = { startedAt?: string; firstDraftAt?: string; exported?: Partial<Record<Kind, string>> };
 export const historyLimit = 10;
 export const metricLimit = 5;
 

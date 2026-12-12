@@ -7,11 +7,13 @@ import { EvidenceForm } from './EvidenceForm';
 import { ExportPanel } from './ExportPanel';
 import { ResearchForm } from './ResearchForm';
 import { ProjectMenu } from './ProjectMenu';
+import { ReviewMode } from './ReviewMode';
+import { addReview, makeReviewRequest, parseReviewFile, sectionComments, setCommentResolved, type ReviewRequest } from './review';
 import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { PrintPreview } from './PrintPreview';
-import { acceptReview, sectionBasis, contestProgress, projectProgress, carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { researchTitle, acceptReview, sectionBasis, contestProgress, projectProgress, carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { activeProjectPreference, allBackupPreference, backupPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
 import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
@@ -69,6 +71,8 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   const [preview, setPreview] = useState<Kind | null>(null);
   const closePreview = useCallback(() => setPreview(null), []);
   const [projectMenu, setProjectMenu] = useState(false);
+  const [reviewRequest, setReviewRequest] = useState<ReviewRequest | null>(null);
+  const closeReview = useCallback(() => setReviewRequest(null), []);
   const closeProjectMenu = useCallback(() => setProjectMenu(false), []);
   const [pickerOpen, setPickerOpen] = useState(initialPicker);
   const [savedProjects, setSavedProjects] = useState<SavedState>({});
@@ -423,6 +427,22 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     } finally { setBusy(null); }
   }
 
+  function requestReview() {
+    if (!project.draft) return;
+    const certain = findings.filter(item => item.level === 'high');
+    if (certain.length) {
+      setNotice(`확실한 식별 정보 ${certain.length}건(${certain.slice(0, 3).map(item => item.match).join(', ')})이 남아 있어 검토 요청 파일을 만들지 않았습니다. 지운 뒤 다시 시도해 주세요.`);
+      return;
+    }
+    const request = makeReviewRequest(project, labels, researchTitle(project.draft.inputs), newId());
+    downloadFile(new Blob([JSON.stringify(request, null, 2)], { type: 'application/json;charset=utf-8' }), `${profile.title} 검토 요청.json`);
+    setNotice('검토 요청 파일을 내려받았습니다. 동료가 이 앱의 프로젝트 메뉴 ‘백업 불러오기’로 열고 의견 파일을 보내 주면, 같은 메뉴로 불러와 절마다 확인할 수 있습니다. 파일에는 계획서·보고서 본문만 담겼습니다.');
+  }
+
+  function resolveComment(reviewId: string, index: number, resolved: boolean) {
+    setProject(current => setCommentResolved(current, reviewId, index, resolved));
+  }
+
   async function downloadAllBackup() {
     setProjectMenu(false);
     try {
@@ -474,6 +494,16 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     try {
       if (file.size > 20_000_000) throw new Error('20MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
       const text = await file.text();
+      const review = parseReviewFile(text);
+      if (review?.type === 'request') { setProjectMenu(false); setReviewRequest(review.request); return; }
+      if (review?.type === 'reply') {
+        setProjectMenu(false);
+        const result = addReview(project, review.reply, newId());
+        if (!result.added) { setNotice('이미 불러온 검토 의견입니다.'); return; }
+        setProject(result.project);
+        setNotice(`${review.reply.reviewer || '동료'}의 검토 의견 ${review.reply.comments.length}건을 불러왔습니다. 초안 편집에서 절마다 확인할 수 있습니다.`);
+        return;
+      }
       const all = parseFullBackup(text);
       if (all) { setProjectMenu(false); await restoreAll(all); return; }
       if (file.size > 5_000_000) throw new Error('5MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
@@ -549,16 +579,17 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       </div>}
       {ready && step === 'draft' && project.draft && <>
         {historyOpen && <VersionPanel draft={project.draft} history={project.history} kindNames={labels} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
-        <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} summaryOpen={summaryOpen} onSummary={() => { setSummaryOpen(true); setFocusTarget('editor-section'); }} onSummaryEdit={editSummary} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setSummaryOpen(false); setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection} onConfirmReview={confirmReview}
+        <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} summaryOpen={summaryOpen} onSummary={() => { setSummaryOpen(true); setFocusTarget('editor-section'); }} onSummaryEdit={editSummary} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setSummaryOpen(false); setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection} onConfirmReview={confirmReview} comments={(id: string) => sectionComments(project, kind, id)} onResolveComment={resolveComment}
           onSetup={() => navigate('setup')} onEvidence={() => openEvidence(kind === 'report' && sectionId === 'results' ? 'method' : 'practice')} />
         <div className="step-actions"><button type="button" className="button light" onClick={() => navigate('evidence')}>실행 기록 입력</button><button type="button" className="button primary" onClick={() => navigate('export')}>점검·출력으로 이동 <span aria-hidden="true">→</span></button></div>
       </>}
       {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} classSize={project.inputs.count} planned={project.draft ? plannedLessons(project.draft.plan) : []} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
         onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} />}
-      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onSummaryOpen={() => { setSummaryOpen(true); navigate('draft', 'editor-section'); }} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onDocx={kind => download(kind, 'docx')} onPreview={setPreview} onBackup={downloadBackup}
+      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onSummaryOpen={() => { setSummaryOpen(true); navigate('draft', 'editor-section'); }} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onDocx={kind => download(kind, 'docx')} reviews={project.reviews ?? []} onReviewRequest={requestReview} onPreview={setPreview} onBackup={downloadBackup}
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} />}
     </main>
+    {reviewRequest && <ReviewMode request={reviewRequest} onDownload={downloadFile} onClose={closeReview} />}
     {preview && project.draft && <PrintPreview profile={profile} draft={project.draft} kind={preview} onClose={closePreview}
       stale={exportBlocker(preview, changes) === 'inputs' ? '연구 정보를 바꾼 뒤 초안에 반영하지 않았습니다. 지금 보이는 문서는 반영 전 내용입니다.' : exportBlocker(preview, changes) === 'evidence' ? '실행 기록을 보고서에 반영하지 않았습니다. 지금 보이는 문서는 반영 전 내용입니다.' : ''} />}
     {dialog}

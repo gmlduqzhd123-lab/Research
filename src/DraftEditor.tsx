@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { changedSections, summaryCheck, pageEstimate, sectionDiffs, historyLimit, type DraftVersion, commonReviewStatuses, criteriaForSection, missingGuides, researchFieldLabels, researchTitle, reviewDone, sectionLinks, summarizeMetric, textLength, type Draft, type Kind, type Section } from './research';
+import type { sectionComments } from './review';
 import { documentLabels, type ContestProfile, type ProfileId } from './competition';
 
 export function DocumentTable({ table }: { table: NonNullable<Section['table']> }) {
@@ -95,13 +96,16 @@ export function VersionPanel({ draft, history, kindNames, onRestore, onClose }: 
   </section>;
 }
 
-export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onConfirmReview, onSetup, onEvidence }: {
+type SectionComment = ReturnType<typeof sectionComments>[number];
+
+export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onConfirmReview, comments, onResolveComment, onSetup, onEvidence }: {
   profile: ContestProfile;
   historyCount: number; onHistory: () => void;
   summaryOpen: boolean; onSummary: () => void; onSummaryEdit: (index: number, value: string | null) => void;
   draft: Draft; kind: Kind; sectionId: string;
   onKind: (kind: Kind) => void; onSelect: (id: string) => void;
   onEdit: (sectionId: string, value: string) => void; onRevert: (sectionId: string) => void; onConfirmReview: (sectionId: string) => void;
+  comments: (sectionId: string) => SectionComment[]; onResolveComment: (reviewId: string, index: number, resolved: boolean) => void;
   onSetup: () => void; onEvidence: () => void;
 }) {
   const sections = draft[kind];
@@ -154,6 +158,18 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
         <p className="editor-meta" id="section-count">이 절 {textLength(section.paragraphs).toLocaleString('ko-KR')}자 · {kindLabels[kind]} 본문 {sections.reduce((sum, item) => sum + textLength(item.paragraphs), 0).toLocaleString('ko-KR')}자 <span>(공백·표 제외)</span>
           {pages?.kind === kind && <> · <span className={pages.estimate > pages.pages ? 'over-limit' : undefined}>약 {pages.estimate}쪽 / {pages.pages}쪽 이내</span> <span>(11pt·줄 간격 140% 추정)</span></>}</p>
         {section.table && <DocumentTable table={section.table} />}
+        {(() => {
+          const list = comments(section.id);
+          if (!list.length) return null;
+          const open = list.filter(item => !item.resolved).length;
+          return <div className="peer-comments" id="peer-comments">
+            <h4>동료 의견 {list.length}건{open ? ` · 확인 전 ${open}건` : ' · 모두 반영'}</h4>
+            <ul>{list.map(item => <li key={`${item.reviewId}-${item.index}`} className={item.resolved ? 'resolved' : undefined}>
+              <p><strong>{item.reviewer}</strong> {item.text}</p>
+              <label className="check-field"><input type="checkbox" checked={Boolean(item.resolved)} onChange={event => onResolveComment(item.reviewId, item.index, event.target.checked)} /> 반영했거나 확인함</label>
+            </li>)}</ul>
+          </div>;
+        })()}
         {section.edited && <div className="editor-actions"><span>교사가 편집한 문장은 초안을 다시 만들어도 유지됩니다.</span><button type="button" className="text-button" onClick={() => onRevert(section.id)}>자동 문안으로 되돌리기</button></div>}
       </article>
       <SectionGuide profile={profile} draft={draft} kind={kind} section={section} onSetup={onSetup} onEvidence={onEvidence} />
