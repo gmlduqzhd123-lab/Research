@@ -11,7 +11,7 @@ import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { PrintPreview } from './PrintPreview';
-import { contestProgress, projectProgress, carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { acceptReview, sectionBasis, contestProgress, projectProgress, carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { activeProjectPreference, allBackupPreference, backupPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
 import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
@@ -282,8 +282,16 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     const paragraphs = lines.length > 50 ? [...lines.slice(0, 49), lines.slice(49).join('\n\n')] : lines;
     setProject(current => current.draft ? {
       ...current,
-      draft: { ...current.draft, [kind]: current.draft[kind].map(item => item.id === section ? { ...item, paragraphs, edited: true } : item) },
+      // The first edit remembers which automatic content it started from, so later evidence changes can be flagged.
+      draft: { ...current.draft, [kind]: current.draft[kind].map(item => item.id === section ? { ...item, paragraphs, edited: true, basis: item.edited ? item.basis : sectionBasis(item) } : item) },
     } : current);
+  }
+
+  function confirmReview(section: string) {
+    setProject(current => current.draft ? {
+      ...current, draft: { ...current.draft, [kind]: current.draft[kind].map(item => item.id === section ? acceptReview(item) : item) },
+    } : current);
+    setNotice('고친 문장을 유지하고 근거 재확인을 마쳤습니다.');
   }
 
   async function restoreSection(section: string) {
@@ -538,7 +546,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       </div>}
       {ready && step === 'draft' && project.draft && <>
         {historyOpen && <VersionPanel draft={project.draft} history={project.history} kindNames={labels} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
-        <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} summaryOpen={summaryOpen} onSummary={() => { setSummaryOpen(true); setFocusTarget('editor-section'); }} onSummaryEdit={editSummary} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setSummaryOpen(false); setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection}
+        <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} summaryOpen={summaryOpen} onSummary={() => { setSummaryOpen(true); setFocusTarget('editor-section'); }} onSummaryEdit={editSummary} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setSummaryOpen(false); setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection} onConfirmReview={confirmReview}
           onSetup={() => navigate('setup')} onEvidence={() => openEvidence(kind === 'report' && sectionId === 'results' ? 'method' : 'practice')} />
         <div className="step-actions"><button type="button" className="button light" onClick={() => navigate('evidence')}>실행 기록 입력</button><button type="button" className="button primary" onClick={() => navigate('export')}>점검·출력으로 이동 <span aria-hidden="true">→</span></button></div>
       </>}

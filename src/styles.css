@@ -161,6 +161,16 @@ summary { cursor: pointer; }
 .outline-marks { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex: none; padding-top: 1px; }
 .outline-dot { display: inline-block; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #d3852b; }
 .outline-edit { font-style: normal; color: #4f69a3; font-size: 12px; }
+.outline-recheck { font-style: normal; font-weight: 800; color: #8a4b0f; font-size: 12px; margin-right: 3px; }
+.recheck-box { margin-top: 12px; border: 1px solid #f1e1bf; background: #fff9ef; border-radius: 12px; padding: 14px; color: #5f3a12; }
+.recheck-box h4 { margin: 0 0 6px; font-size: 15px; }
+.recheck-box > p { margin: 0 0 10px; font-size: 13px; line-height: 1.6; }
+.recheck-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.recheck-compare > div { background: #fff; border: 1px solid #ecdcc0; border-radius: 9px; padding: 10px 12px; font-size: 13px; line-height: 1.6; color: #2c3446; }
+.recheck-compare h5 { margin: 0 0 6px; font-size: 12px; color: #6b5433; }
+.recheck-compare p { margin: 0 0 6px; }
+.recheck-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+@media (max-width: 720px) { .recheck-compare { grid-template-columns: 1fr; } }
 .outline-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; border-top: 1px solid #e4eaf5; margin-top: 8px; padding: 9px 8px 2px; font-size: 12px; color: var(--muted); }
 .outline-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .editor-meta { margin-top: 6px; font-size: 12px; color: var(--muted); }

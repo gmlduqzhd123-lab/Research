@@ -57,6 +57,11 @@ export type ContestProfile = {
   /** Summary page limit from the official guide; `figures: false` means tables and figures are not allowed. */
   summaryLimit?: { pages: number; figures: boolean; basis: string };
   exportChecks?: readonly string[];
+  /**
+   * Generative AI rules quoted from this edition's own guide, with where they stand in it. Left out until
+   * that original is checked, and the app then asks the teacher to read the notice instead.
+   */
+  aiUse?: { rule: string; basis: string };
   sources: readonly Source[];
   review: { title: string; citation: string; criteria: readonly Criterion[] };
   layout?: 'digital' | 'kfta';
@@ -240,3 +245,10 @@ export const documentLabels = (profile: ContestProfile) => ({
   plan: profile.documents?.planLabel ?? '연구계획서',
   report: profile.documents?.reportLabel ?? '연구보고서',
 });
+
+/** What the app can say about generative AI use for a contest: the checked rule, or a request to check the notice. */
+export function aiUseStatus(item: Pick<ContestProfile, 'aiUse'>) {
+  return item.aiUse
+    ? { confirmed: true, text: item.aiUse.rule, basis: item.aiUse.basis }
+    : { confirmed: false, text: '이 회차 공고에서 생성형 AI 활용 조건을 아직 확인하지 못했습니다. 공고문의 AI 활용·표절·자기 작성 확인 조항을 직접 확인하세요.', basis: '' };
+}

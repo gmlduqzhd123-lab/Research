@@ -187,6 +187,8 @@ const record = (value: unknown): value is Record<string, unknown> => Boolean(val
 const shortText = (value: unknown): value is string => typeof value === 'string' && value.length <= 4000;
 const textFields = (value: unknown, keys: string[]) => record(value) && keys.every(key => shortText(value[key]));
 const optionalBoolean = (value: unknown) => value === undefined || typeof value === 'boolean';
+// Fields added after version 2 shipped; older projects simply lack them.
+const optionalText = (value: unknown, keys: string[]) => record(value) && keys.every(key => value[key] === undefined || (typeof value[key] === 'string' && (value[key] as string).length <= 200));
 const isInputs = (value: unknown) => textFields(value, ['title', 'subject', 'grade', 'count', 'baseline', 'goal', 'unit', 'period']);
 const metricText = ['label', 'unit', 'before', 'beforeN', 'after', 'afterN'];
 const statuses = new Set(['done', 'changed', 'skipped']);
@@ -200,9 +202,9 @@ function isEvidenceV1(value: unknown) {
 
 function isEvidence(value: unknown) {
   return record(value) && Array.isArray(value.lessons) && value.lessons.length <= 40
-    && value.lessons.every(lesson => textFields(lesson, ['id', 'date', 'activity', 'observation', 'planned', 'note']) && statuses.has((lesson as Record<string, unknown>).status as string))
+    && value.lessons.every(lesson => textFields(lesson, ['id', 'date', 'activity', 'observation', 'planned', 'note']) && statuses.has((lesson as Record<string, unknown>).status as string) && optionalText(lesson, ['participants', 'artifact']))
     && Array.isArray(value.metrics) && value.metrics.length <= metricLimit
-    && value.metrics.every(metric => textFields(metric, ['id', ...metricText, 'missing']) && typeof (metric as Record<string, unknown>).sameGroup === 'boolean');
+    && value.metrics.every(metric => textFields(metric, ['id', ...metricText, 'missing']) && typeof (metric as Record<string, unknown>).sameGroup === 'boolean' && optionalText(metric, ['beforeDate', 'afterDate']));
 }
 
 /** Version 1 kept one measurement and no link to the plan. */
@@ -223,7 +225,9 @@ function isSections(value: unknown, ids: string[]) {
   return Array.isArray(value) && value.length === ids.length && value.every((section, index) =>
     record(section) && section.id === ids[index] && shortText(section.title) && Array.isArray(section.paragraphs)
     && section.paragraphs.length <= 50 && section.paragraphs.every(shortText) && optionalBoolean(section.missing)
-    && optionalBoolean(section.edited) && (section.table === undefined || isTable(section.table)));
+    && optionalBoolean(section.edited) && (section.table === undefined || isTable(section.table))
+    && (section.basis === undefined || (typeof section.basis === 'string' && section.basis.length <= 40))
+    && (section.review === undefined || (Array.isArray(section.review) && section.review.length <= 50 && section.review.every(shortText))));
 }
 
 const planIds = ['need', 'question', 'design', 'schedule', 'measure', 'expected'];

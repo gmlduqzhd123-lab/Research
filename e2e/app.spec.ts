@@ -390,3 +390,37 @@ test('학급 인원보다 많은 유효 인원과 어긋난 수업 날짜를 바
   await page.locator('.preview-row button').last().click();
   await expect(page.locator('.paper')).toContainText('유효 인원 확인 필요: 가상 설명 점수 지표의 유효 인원이 연구 대상 인원(24명)보다 많다.');
 });
+
+test('고친 절의 근거가 바뀌면 재확인을 요청하고, 참여 인원·산출물·측정일을 보고서에 넣는다', async ({ page }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await page.getByRole('button', { name: '연구보고서' }).click();
+  await page.locator('nav[aria-label$="목차"]').getByRole('button', { name: /^4/ }).click();
+  await page.locator('#document-content').fill('설명 점수가 크게 올랐다.');
+  await recordEvidence(page);
+  await page.locator('#lesson-0-participants').fill('23');
+  await page.locator('#lesson-0-artifact').fill('부록 3 활동지');
+  await page.locator('#metric-0-beforeDate').fill('2026-11-02');
+  await page.locator('#metric-0-afterDate').fill('2026-11-27');
+  await page.locator('#apply-evidence').click();
+  await expect(page.locator('#evidence-confirmation')).toBeVisible();
+
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#recheck-check')).toContainText('보완 필요');
+  await expect(page.locator('#ai-check')).toContainText('직접 확인');
+  await page.locator('#recheck-check').getByRole('button', { name: '열기' }).click();
+  const box = page.locator('#recheck-box');
+  await expect(box).toContainText('설명 점수가 크게 올랐다.');
+  await expect(box).toContainText('+0.9점');
+  await expect(page.locator('nav[aria-label$="목차"] button .outline-recheck')).toHaveCount(1);
+  await box.getByRole('button', { name: '확인했음 · 고친 문장 유지' }).click();
+  await expect(box).toHaveCount(0);
+  await expect(page.locator('#document-content')).toHaveValue('설명 점수가 크게 올랐다.');
+
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#recheck-check')).toContainText('자동 점검 통과');
+  const report = await readHwpx(page, await download(page, () => page.getByRole('button', { name: /보고서 다운로드/ }).click()));
+  expect(report.preview).toContain('참여 23명');
+  expect(report.preview).toContain('(산출물: 부록 3 활동지)');
+  expect(report.preview).toContain('2026. 11. 27. 측정');
+});

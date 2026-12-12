@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lessonDateIssues, blankEvidence, blankLesson, blankMetric, changedSections, clipSentences, summaryCheck, summaryItems, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
+import { acceptReview, sectionBasis, sectionsToRecheck, lessonDateIssues, blankEvidence, blankLesson, blankMetric, changedSections, clipSentences, summaryCheck, summaryItems, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
 import { newProject, type Project } from '../src/research';
 import type { ProfileId } from '../src/competition';
 import { makeFullBackup, parseBackup, parseFullBackup, planRestore, projectLimit } from '../src/storage';
@@ -253,7 +253,7 @@ test('writes the real teaching period into the report and flags plan wording', (
   assert.match(updated.report.find(section => section.id === 'practice')!.paragraphs[0], /실제 운영 기간\(실행일 기준\): 2026\. 5\. 1\.~2026\. 5\. 15\./);
   const edited = { ...updated, report: updated.report.map(section => section.id === 'conclusion' ? { ...section, paragraphs: ['다음 학기에 적용할 예정이다.', '효과가 클 것으로 기대된다.'] } : section) };
   assert.deepEqual(planWording(edited).map(item => item.match), ['예정이다', '기대된다']);
-  assert.equal(reviewSummary([], edited, 0, 2).attention, 1);
+  assert.equal(reviewSummary([], edited, { planPhrases: 2 }).attention, 1);
 });
 
 test('estimates pages against the official limit and compares versions by paragraph', () => {
@@ -346,4 +346,41 @@ test('points out lesson dates that a reviewer would question', () => {
   assert.match(issues[0].message, /1차시 출발점 확인 뒤인데 실행일이 더 이릅니다/);
   assert.match(issues[1].message, /오늘 이후/);
   assert.match(issues[2].message, /기록 4에서도/);
+});
+
+test('flags an edited section whose evidence changed and keeps the teacher text', () => {
+  const metric = { ...blankMetric, id: 'm', label: '설명 점수', unit: '점', before: '2.1', beforeN: '24', after: '3.0', afterN: '24', sameGroup: true };
+  const draft = updateReport(localDraftProvider.generate(exampleResearch, blankEvidence), { ...blankEvidence, metrics: [metric] });
+  const results = draft.report.find(section => section.id === 'results')!;
+  // The teacher rewrites the result text with the current number.
+  const edited = { ...draft, report: draft.report.map(section => section.id === 'results' ? { ...section, paragraphs: ['설명 점수가 0.9점 올랐다.'], edited: true, basis: sectionBasis(results) } : section) };
+  assert.deepEqual(sectionsToRecheck(updateReport(edited, edited.evidence)), [], 'the same evidence needs no re-check');
+  const changed = updateReport(edited, { ...edited.evidence, metrics: [{ ...metric, after: '2.5' }] });
+  const flagged = changed.report.find(section => section.id === 'results')!;
+  assert.deepEqual(flagged.paragraphs, ['설명 점수가 0.9점 올랐다.']);
+  assert.match(flagged.review!.join(' '), /\+0\.4점/);
+  assert.equal(flagged.table!.rows[0][2], '2.5 (24명)', 'the table follows the new evidence at once');
+  assert.deepEqual(sectionsToRecheck(changed).map(item => item.id), ['results']);
+  assert.equal(reviewSummary([], changed, { recheck: 1 }).attention, 1);
+  // Confirming keeps the text and clears the flag until the evidence changes again.
+  const confirmed = { ...changed, report: changed.report.map(section => section.id === 'results' ? acceptReview(section) : section) };
+  assert.deepEqual(sectionsToRecheck(confirmed), []);
+  assert.deepEqual(sectionsToRecheck(updateReport(confirmed, confirmed.evidence)), []);
+  assert.deepEqual(sectionsToRecheck(updateReport(confirmed, { ...confirmed.evidence, metrics: [] })).map(item => item.id), ['results', 'conclusion'].filter(id => confirmed.report.find(section => section.id === id)!.edited));
+  // Edits saved before fingerprints existed adopt the current automatic content instead of being flagged.
+  const legacy = { ...draft, report: draft.report.map(section => section.id === 'results' ? { ...section, paragraphs: ['예전 편집'], edited: true } : section) };
+  assert.deepEqual(sectionsToRecheck(updateReport(legacy, { ...legacy.evidence, metrics: [{ ...metric, after: '2.5' }] })), []);
+});
+
+test('records participants, work samples, measurement dates and shares for counted metrics', () => {
+  const lesson = { ...blankLesson, id: 'a', date: '2026-11-03', activity: '근거 찾기', observation: '근거를 말했다.', participants: '23', artifact: '부록 3 활동지' };
+  const metric = { ...blankMetric, id: 'm', label: '근거 제시 학생', unit: '명', before: '6', beforeN: '24', after: '15', afterN: '24', sameGroup: true, beforeDate: '2026-11-02', afterDate: '2026-11-27' };
+  const sections = reportEvidence({ lessons: [lesson], metrics: [metric] }, undefined, [], '24');
+  const practice = sections.find(section => section.id === 'practice')!.table!;
+  assert.deepEqual(practice.rows[0].slice(1, 4), ['2026-11-03 · 참여 23명', '근거 찾기', '근거를 말했다. (산출물: 부록 3 활동지)']);
+  const results = sections.find(section => section.id === 'results')!.table!;
+  assert.deepEqual(results.rows[0].slice(1), ['6 (24명 중 25%, 2026. 11. 2. 측정)', '15 (24명 중 62.5%, 2026. 11. 27. 측정)', '+9명 (+37.5%p)']);
+  assert.equal(summarizeMetric({ ...metric, after: '30' }).comparable, false, 'a count larger than the valid count is not compared');
+  assert.equal(summarizeMetric({ ...metric, after: '2.5' }).countsFit, false);
+  assert.match(lessonDateIssues([{ ...lesson, participants: '30' }], [], '2026-12-01', '24')[0].message, /참여 인원\(30명\)이 연구 대상 인원\(24명\)보다 많습니다/);
 });

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { chapterTitles } from './research';
-import { documentLabels, profiles, type ContestProfile, type ProfileId } from './competition';
+import { aiUseStatus, documentLabels, profiles, type ContestProfile, type ProfileId } from './competition';
 import { formatDay } from './Field';
 
 const sourceStale = (day: string, now = Date.now()) => now - Date.parse(day) > 182 * 24 * 60 * 60 * 1000;
@@ -18,6 +18,10 @@ function ProfileRules({ profile }: { profile: ContestProfile }) {
       <h4>{profile.requirementsTitle ?? '분량·서식·제출 조건'}</h4>
       <ul>{profile.requirements.map(item => <li key={item.label}><strong>{item.label}</strong><small>{item.detail}</small></li>)}</ul>
     </div>}
+    <div className="ai-use">
+      <h4>생성형 AI 활용 조건</h4>
+      {(() => { const ai = aiUseStatus(profile); return <p className={ai.confirmed ? undefined : 'ai-pending'}>{ai.confirmed ? <>{ai.text} <small>({ai.basis})</small></> : <><span className="warn-chip">확인 필요</span> {ai.text}</>}</p>; })()}
+    </div>
     {profile.pending.length > 0 && <div>
       <h4>공식 원문 확인 대기</h4>
       <ul className="profile-pending">{profile.pending.map(item => <li key={item.label}><strong>{item.label}</strong><small>{item.detail}</small></li>)}</ul>

@@ -52,6 +52,10 @@ export async function readHwpx(page: Page, bytes: Buffer) {
     const parsed = await page.evaluate(source => new DOMParser().parseFromString(source, 'application/xml').getElementsByTagName('parsererror').length, text);
     expect(parsed, name).toBe(0);
   }
+  // Document properties carry no placeholder or personal text.
+  const properties = await zip.file('Contents/content.hpf')!.async('string');
+  expect(properties).not.toContain('content="text"');
+  expect(properties).toMatch(/name="creator" content=""/);
   const section = await zip.file('Contents/section0.xml')!.async('string');
   // Paragraphs of the document body in order: page breaks and tables are marked so layout changes show too.
   const body = await page.evaluate(source => {

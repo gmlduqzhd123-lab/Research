@@ -67,7 +67,7 @@ export function documentOutline(draft: Draft, kind: Kind, id: ProfileId) {
     if (index === 0 && layout === 'digital') line('STUDIO_TITLE', title, true);
     line('STUDIO_HEADING', sectionLabel(index), index === 0 && layout !== 'digital');
     if (section.missing) line('STUDIO_NOTICE', '보완 필요', false, false);
-    if (section.edited) line('STUDIO_NOTICE', '교사 편집 문안 · 근거 직접 확인', false, false);
+    if (section.edited) line('STUDIO_NOTICE', section.review ? '교사 편집 문안 · 근거가 바뀜, 숫자와 해석 재확인 필요' : '교사 편집 문안 · 근거 직접 확인', false, false);
     for (const paragraph of section.paragraphs) {
       // A paragraph with line breaks becomes several paragraphs; the preview keeps it whole.
       paragraph.split('\n').forEach((part, i) => line('STUDIO_BODY', part || ' ', false, i === 0 ? paragraph : false));
