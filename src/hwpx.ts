@@ -3,7 +3,7 @@ import template from './studio.hwpx?inline';
 import digitalTemplate from './digital.hwpx?inline';
 import kftaTemplate from './kfta.hwpx?inline';
 import type { DataTable, Draft, Kind } from './research';
-import { getProfile, profile as defaultProfile, type ProfileId } from './competition';
+import { documentLabels, getProfile, profile as defaultProfile, type ProfileId } from './competition';
 import { documentOutline } from './documentOutline';
 
 const paragraphNs = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
@@ -110,6 +110,16 @@ export async function makeHwpx(draft: Draft, kind: Kind, id: ProfileId = default
     const metaDoc = xml(await manifest.async('string'));
     const titles = [...metaDoc.getElementsByTagName('*')].filter(node => node.localName === 'title');
     if (titles[0]) titles[0].textContent = allowedXmlText(title);
+    // The form's document properties held placeholder text; nothing about the teacher or school goes in them.
+    const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const properties: Record<string, string> = {
+      creator: '', keyword: '', subject: `${profile.title} ${documentLabels(profile)[kind]}`, description: '연구대회 작업실에서 만든 검토용 초안',
+      CreatedDate: now, ModifiedDate: now, date: now,
+    };
+    for (const node of [...metaDoc.getElementsByTagName('*')].filter(item => item.localName === 'meta')) {
+      const name = node.getAttribute('name') ?? '';
+      if (name in properties) node.setAttribute('content', allowedXmlText(properties[name]));
+    }
     zip.file('Contents/content.hpf', serializer.serializeToString(metaDoc), { createFolders: false });
   }
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType });

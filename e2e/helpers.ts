@@ -52,6 +52,10 @@ export async function readHwpx(page: Page, bytes: Buffer) {
     const parsed = await page.evaluate(source => new DOMParser().parseFromString(source, 'application/xml').getElementsByTagName('parsererror').length, text);
     expect(parsed, name).toBe(0);
   }
+  // Document properties carry no placeholder or personal text.
+  const properties = await zip.file('Contents/content.hpf')!.async('string');
+  expect(properties).not.toContain('content="text"');
+  expect(properties).toMatch(/name="creator" content=""/);
   const section = await zip.file('Contents/section0.xml')!.async('string');
   // Paragraphs of the document body in order: page breaks and tables are marked so layout changes show too.
   const body = await page.evaluate(source => {
@@ -65,6 +69,35 @@ export async function readHwpx(page: Page, bytes: Buffer) {
     }).join('\n');
   }, section);
   return { section, body, preview: await zip.file('Preview/PrvText.txt')!.async('string') };
+}
+
+/** Opens an exported DOCX, checks every part parses and the author is empty, and returns its body in the HWPX body format. */
+export async function readDocx(page: Page, bytes: Buffer) {
+  const zip = await JSZip.loadAsync(bytes);
+  for (const name of Object.keys(zip.files).filter(item => /\.(xml|rels)$/.test(item))) {
+    const text = await zip.file(name)!.async('string');
+    const parsed = await page.evaluate(source => new DOMParser().parseFromString(source, 'application/xml').getElementsByTagName('parsererror').length, text);
+    expect(parsed, name).toBe(0);
+  }
+  expect(await zip.file('docProps/core.xml')!.async('string')).toContain('<dc:creator></dc:creator>');
+  const document = await zip.file('word/document.xml')!.async('string');
+  return page.evaluate(source => {
+    const body = new DOMParser().parseFromString(source, 'application/xml').getElementsByTagNameNS('*', 'body')[0];
+    const texts = (node: Element) => [...node.getElementsByTagNameNS('*', 't')].map(item => item.textContent ?? '');
+    const out: string[] = [];
+    const children = [...body.children];
+    children.forEach((node, index) => {
+      if (node.localName === 'tbl') {
+        // The table title stays a paragraph of its own, as in the HWPX file; the blank paragraph after the table is skipped below.
+        const rows = [...node.children].filter(child => child.localName === 'tr').map(row => texts(row).join(' | '));
+        out.push(`[표]\n${rows.join('\n')}`);
+      } else if (node.localName === 'p') {
+        if (children[index - 1]?.localName === 'tbl' && !texts(node).join('')) return;
+        out.push(`${node.getElementsByTagNameNS('*', 'pageBreakBefore').length ? '[쪽 나눔] ' : ''}${texts(node).join('')}`);
+      }
+    });
+    return out.join('\n');
+  }, document);
 }
 
 /** Every stored project as JSON, to wait until a change has reached IndexedDB rather than trusting the save label. */

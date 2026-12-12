@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { changedSections, summaryCheck, pageEstimate, sectionDiffs, historyLimit, type DraftVersion, commonReviewStatuses, criteriaForSection, missingGuides, researchFieldLabels, researchTitle, reviewDone, sectionLinks, summarizeMetric, textLength, type Draft, type Kind, type Section } from './research';
+import type { sectionComments } from './review';
 import { documentLabels, type ContestProfile, type ProfileId } from './competition';
 
 export function DocumentTable({ table }: { table: NonNullable<Section['table']> }) {
@@ -95,13 +96,16 @@ export function VersionPanel({ draft, history, kindNames, onRestore, onClose }: 
   </section>;
 }
 
-export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onSetup, onEvidence }: {
+type SectionComment = ReturnType<typeof sectionComments>[number];
+
+export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onConfirmReview, comments, onResolveComment, onSetup, onEvidence }: {
   profile: ContestProfile;
   historyCount: number; onHistory: () => void;
   summaryOpen: boolean; onSummary: () => void; onSummaryEdit: (index: number, value: string | null) => void;
   draft: Draft; kind: Kind; sectionId: string;
   onKind: (kind: Kind) => void; onSelect: (id: string) => void;
-  onEdit: (sectionId: string, value: string) => void; onRevert: (sectionId: string) => void;
+  onEdit: (sectionId: string, value: string) => void; onRevert: (sectionId: string) => void; onConfirmReview: (sectionId: string) => void;
+  comments: (sectionId: string) => SectionComment[]; onResolveComment: (reviewId: string, index: number, resolved: boolean) => void;
   onSetup: () => void; onEvidence: () => void;
 }) {
   const sections = draft[kind];
@@ -120,7 +124,7 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
     <div className="mobile-outline">
       <label htmlFor="current-section">현재 절</label>
       <select id="current-section" value={section.id} onChange={event => onSelect(event.target.value)}>
-        {sections.map((item, i) => <option value={item.id} key={item.id}>{i + 1}. {item.title}{item.missing ? ' · 보완 필요' : ''}{item.edited ? ' · 직접 편집' : ''}</option>)}
+        {sections.map((item, i) => <option value={item.id} key={item.id}>{i + 1}. {item.title}{item.missing ? ' · 보완 필요' : ''}{item.review ? ' · 근거 재확인' : item.edited ? ' · 직접 편집' : ''}</option>)}
       </select>
       <div className="section-pagination">
         <button type="button" className="text-button" disabled={activeIndex === 0} onClick={() => onSelect(sections[activeIndex - 1].id)}><span aria-hidden="true">‹ </span>이전 절</button>
@@ -131,17 +135,41 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
       <nav className="outline" aria-label={`${kindLabels[kind]} 목차`}><h3>목차{missingCount > 0 && <span> · 보완 {missingCount}</span>}</h3>
         {sections.map((item, i) => <button type="button" key={item.id} aria-current={item.id === section.id ? 'true' : undefined} onClick={() => onSelect(item.id)}>
           <span>{i + 1}</span><span>{item.title}</span>
-          <span className="outline-marks">{item.edited && <i className="outline-edit" aria-label="직접 편집함" title="직접 편집함">✎</i>}{item.missing && <i className="outline-dot" aria-label="보완 필요" title="보완 필요" />}</span>
+          <span className="outline-marks">{item.review && <i className="outline-recheck" aria-label="근거 재확인 필요" title="근거 재확인 필요">!</i>}{item.edited && <i className="outline-edit" aria-label="직접 편집함" title="직접 편집함">✎</i>}{item.missing && <i className="outline-dot" aria-label="보완 필요" title="보완 필요" />}</span>
         </button>)}
-        <p className="outline-legend"><span><i className="outline-dot" aria-hidden="true" /> 보완 필요</span><span><i className="outline-edit" aria-hidden="true">✎</i> 직접 편집</span></p>
+        <p className="outline-legend"><span><i className="outline-dot" aria-hidden="true" /> 보완 필요</span><span><i className="outline-edit" aria-hidden="true">✎</i> 직접 편집</span>{sections.some(item => item.review) && <span><i className="outline-recheck" aria-hidden="true">!</i> 근거 재확인</span>}</p>
       </nav>
       <article className="editor-pane">
-        <div className="section-heading"><h3 id="editor-section" tabIndex={-1}>{activeIndex + 1}. {section.title}</h3>{section.missing && <span className="warn-chip">보완 필요</span>}{section.edited && <span className="status-pill">직접 편집</span>}</div>
+        <div className="section-heading"><h3 id="editor-section" tabIndex={-1}>{activeIndex + 1}. {section.title}</h3>{section.missing && <span className="warn-chip">보완 필요</span>}{section.edited && <span className="status-pill">직접 편집</span>}{section.review && <span className="warn-chip">근거 재확인</span>}</div>
+        {section.review && <div className="recheck-box" id="recheck-box" role="region" aria-labelledby="recheck-heading">
+          <h4 id="recheck-heading">이 절을 고친 뒤 근거가 바뀌었습니다</h4>
+          <p>연구 정보·실행 기록·집계가 바뀌어 자동 문안이 달라졌습니다. 고친 문장에 있는 숫자와 해석이 지금 근거와 맞는지 확인하세요. 표는 이미 새 근거로 바뀌었습니다.</p>
+          <div className="recheck-compare">
+            <div><h5>고친 문장(지금 문서)</h5>{section.paragraphs.map((paragraph, i) => <p key={i}>{paragraph}</p>)}</div>
+            <div><h5>새 근거로 만든 자동 문안</h5>{section.review.map((paragraph, i) => <p key={i}>{paragraph}</p>)}</div>
+          </div>
+          <div className="recheck-actions">
+            <button type="button" className="button light" onClick={() => onConfirmReview(section.id)}>확인했음 · 고친 문장 유지</button>
+            <button type="button" className="text-button" onClick={() => onRevert(section.id)}>자동 문안으로 바꾸기</button>
+          </div>
+        </div>}
         <label className="sr-only" htmlFor="document-content">{section.title} 본문</label>
         <AutoTextarea id="document-content" maxLength={3200} value={section.paragraphs.join('\n\n')} aria-describedby="section-count" onChange={value => onEdit(section.id, value)} />
         <p className="editor-meta" id="section-count">이 절 {textLength(section.paragraphs).toLocaleString('ko-KR')}자 · {kindLabels[kind]} 본문 {sections.reduce((sum, item) => sum + textLength(item.paragraphs), 0).toLocaleString('ko-KR')}자 <span>(공백·표 제외)</span>
           {pages?.kind === kind && <> · <span className={pages.estimate > pages.pages ? 'over-limit' : undefined}>약 {pages.estimate}쪽 / {pages.pages}쪽 이내</span> <span>(11pt·줄 간격 140% 추정)</span></>}</p>
         {section.table && <DocumentTable table={section.table} />}
+        {(() => {
+          const list = comments(section.id);
+          if (!list.length) return null;
+          const open = list.filter(item => !item.resolved).length;
+          return <div className="peer-comments" id="peer-comments">
+            <h4>동료 의견 {list.length}건{open ? ` · 확인 전 ${open}건` : ' · 모두 반영'}</h4>
+            <ul>{list.map(item => <li key={`${item.reviewId}-${item.index}`} className={item.resolved ? 'resolved' : undefined}>
+              <p><strong>{item.reviewer}</strong> {item.text}</p>
+              <label className="check-field"><input type="checkbox" checked={Boolean(item.resolved)} onChange={event => onResolveComment(item.reviewId, item.index, event.target.checked)} /> 반영했거나 확인함</label>
+            </li>)}</ul>
+          </div>;
+        })()}
         {section.edited && <div className="editor-actions"><span>교사가 편집한 문장은 초안을 다시 만들어도 유지됩니다.</span><button type="button" className="text-button" onClick={() => onRevert(section.id)}>자동 문안으로 되돌리기</button></div>}
       </article>
       <SectionGuide profile={profile} draft={draft} kind={kind} section={section} onSetup={onSetup} onEvidence={onEvidence} />

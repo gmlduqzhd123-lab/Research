@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { download, goToStep, makeExampleDraft, readHwpx, recordEvidence, startContest, storedProjects } from './helpers';
+import { download, goToStep, makeExampleDraft, readDocx, readHwpx, recordEvidence, startContest, storedProjects } from './helpers';
 
 const contests = [
   { id: 'jeonnam', title: '수업혁신사례연구대회', plan: '연구계획서', report: '연구보고서', practice: '실제 수업 운영' },
@@ -31,6 +31,13 @@ for (const contest of contests) {
     expect(report.preview).toMatchSnapshot(`${contest.id}-report.txt`);
     expect(plan.body).toMatchSnapshot(`${contest.id}-plan-body.txt`);
     expect(report.body).toMatchSnapshot(`${contest.id}-report-body.txt`);
+    // The Word file carries the same paragraphs and tables in the same order as the HWPX file.
+    const planDocx = await readDocx(page, await download(page, () => page.getByRole('button', { name: `${contest.plan} DOCX` }).click()));
+    const reportDocx = await readDocx(page, await download(page, () => page.getByRole('button', { name: `${contest.report} DOCX` }).click()));
+    // The HWPX forms keep their header and page-number text inside the first paragraph; the Word file has them in its footer.
+    const withoutHeader = (body: string) => body.replace(/^(?:연구대회 작업실 · |쪽 )/, '');
+    expect(planDocx).toBe(withoutHeader(plan.body));
+    expect(reportDocx).toBe(withoutHeader(report.body));
     expect(errors).toEqual([]);
   });
 }
@@ -389,4 +396,69 @@ test('학급 인원보다 많은 유효 인원과 어긋난 수업 날짜를 바
   await expect(page.locator('#date-check')).toContainText('기록 2');
   await page.locator('.preview-row button').last().click();
   await expect(page.locator('.paper')).toContainText('유효 인원 확인 필요: 가상 설명 점수 지표의 유효 인원이 연구 대상 인원(24명)보다 많다.');
+});
+
+test('고친 절의 근거가 바뀌면 재확인을 요청하고, 참여 인원·산출물·측정일을 보고서에 넣는다', async ({ page }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await page.getByRole('button', { name: '연구보고서' }).click();
+  await page.locator('nav[aria-label$="목차"]').getByRole('button', { name: /^4/ }).click();
+  await page.locator('#document-content').fill('설명 점수가 크게 올랐다.');
+  await recordEvidence(page);
+  await page.locator('#lesson-0-participants').fill('23');
+  await page.locator('#lesson-0-artifact').fill('부록 3 활동지');
+  await page.locator('#metric-0-beforeDate').fill('2026-11-02');
+  await page.locator('#metric-0-afterDate').fill('2026-11-27');
+  await page.locator('#apply-evidence').click();
+  await expect(page.locator('#evidence-confirmation')).toBeVisible();
+
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#recheck-check')).toContainText('보완 필요');
+  await expect(page.locator('#ai-check')).toContainText('직접 확인');
+  await page.locator('#recheck-check').getByRole('button', { name: '열기' }).click();
+  const box = page.locator('#recheck-box');
+  await expect(box).toContainText('설명 점수가 크게 올랐다.');
+  await expect(box).toContainText('+0.9점');
+  await expect(page.locator('nav[aria-label$="목차"] button .outline-recheck')).toHaveCount(1);
+  await box.getByRole('button', { name: '확인했음 · 고친 문장 유지' }).click();
+  await expect(box).toHaveCount(0);
+  await expect(page.locator('#document-content')).toHaveValue('설명 점수가 크게 올랐다.');
+
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#recheck-check')).toContainText('자동 점검 통과');
+  const report = await readHwpx(page, await download(page, () => page.getByRole('button', { name: /보고서 다운로드/ }).click()));
+  expect(report.preview).toContain('참여 23명');
+  expect(report.preview).toContain('(산출물: 부록 3 활동지)');
+  expect(report.preview).toContain('2026. 11. 27. 측정');
+});
+
+test('검토 요청 파일을 동료가 열어 의견을 쓰고, 작성자가 의견 파일을 불러와 절마다 확인한다', async ({ page, browser }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /점검·출력/);
+  const request = await download(page, () => page.getByRole('button', { name: '검토 요청 파일 내려받기' }).click());
+  expect(JSON.parse(request.toString('utf8')).kind).toBe('research-studio-review-request');
+
+  const colleague = await browser.newPage();
+  await startContest(colleague, '전국현장교육연구대회');
+  await colleague.getByRole('button', { name: /^프로젝트/ }).click();
+  await colleague.locator('input[type=file]').setInputFiles({ name: 'request.json', mimeType: 'application/json', buffer: request });
+  const review = colleague.getByRole('dialog', { name: /동료 검토/ });
+  await expect(review).toContainText('디지털교육연구대회');
+  await review.getByLabel('검토자 표시(선택)').fill('동학년 교사');
+  await colleague.locator('#comment-report-results').fill('사후 검사 문항을 부록에 넣어 주세요.');
+  const reply = await download(colleague, () => review.getByRole('button', { name: /의견 파일 내려받기/ }).click());
+  await colleague.close();
+
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'reply.json', mimeType: 'application/json', buffer: reply });
+  await expect(page.getByText('동학년 교사의 검토 의견 1건을 불러왔습니다.', { exact: false })).toBeVisible();
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#peer-check')).toContainText('확인 전 1건');
+  await page.locator('#peer-check').getByRole('button', { name: '열기' }).click();
+  await expect(page.locator('#peer-comments')).toContainText('사후 검사 문항을 부록에 넣어 주세요.');
+  await page.locator('#peer-comments').getByLabel('반영했거나 확인함').check();
+  await expect(page.locator('#peer-comments')).toContainText('모두 반영');
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#peer-check')).toContainText('모두 확인');
 });

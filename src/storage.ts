@@ -1,5 +1,6 @@
 import { getProfile, isProfileId, profile, profiles, type ProfileId } from './competition';
-import { evidenceEntered, blankLesson, blankMetric, historyLimit, metricLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type Research } from './research';
+import { isPeerReview, reviewLimit, type PeerReview } from './review';
+import { evidenceEntered, blankLesson, blankMetric, historyLimit, metricLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type ProjectStats, type Research } from './research';
 
 export type Snapshot = { revision: number; project: Project; savedAt?: string };
 const databaseName = 'elementary-research-studio-v1';
@@ -187,6 +188,8 @@ const record = (value: unknown): value is Record<string, unknown> => Boolean(val
 const shortText = (value: unknown): value is string => typeof value === 'string' && value.length <= 4000;
 const textFields = (value: unknown, keys: string[]) => record(value) && keys.every(key => shortText(value[key]));
 const optionalBoolean = (value: unknown) => value === undefined || typeof value === 'boolean';
+// Fields added after version 2 shipped; older projects simply lack them.
+const optionalText = (value: unknown, keys: string[]) => record(value) && keys.every(key => value[key] === undefined || (typeof value[key] === 'string' && (value[key] as string).length <= 200));
 const isInputs = (value: unknown) => textFields(value, ['title', 'subject', 'grade', 'count', 'baseline', 'goal', 'unit', 'period']);
 const metricText = ['label', 'unit', 'before', 'beforeN', 'after', 'afterN'];
 const statuses = new Set(['done', 'changed', 'skipped']);
@@ -200,9 +203,9 @@ function isEvidenceV1(value: unknown) {
 
 function isEvidence(value: unknown) {
   return record(value) && Array.isArray(value.lessons) && value.lessons.length <= 40
-    && value.lessons.every(lesson => textFields(lesson, ['id', 'date', 'activity', 'observation', 'planned', 'note']) && statuses.has((lesson as Record<string, unknown>).status as string))
+    && value.lessons.every(lesson => textFields(lesson, ['id', 'date', 'activity', 'observation', 'planned', 'note']) && statuses.has((lesson as Record<string, unknown>).status as string) && optionalText(lesson, ['participants', 'artifact']))
     && Array.isArray(value.metrics) && value.metrics.length <= metricLimit
-    && value.metrics.every(metric => textFields(metric, ['id', ...metricText, 'missing']) && typeof (metric as Record<string, unknown>).sameGroup === 'boolean');
+    && value.metrics.every(metric => textFields(metric, ['id', ...metricText, 'missing']) && typeof (metric as Record<string, unknown>).sameGroup === 'boolean' && optionalText(metric, ['beforeDate', 'afterDate']));
 }
 
 /** Version 1 kept one measurement and no link to the plan. */
@@ -223,7 +226,9 @@ function isSections(value: unknown, ids: string[]) {
   return Array.isArray(value) && value.length === ids.length && value.every((section, index) =>
     record(section) && section.id === ids[index] && shortText(section.title) && Array.isArray(section.paragraphs)
     && section.paragraphs.length <= 50 && section.paragraphs.every(shortText) && optionalBoolean(section.missing)
-    && optionalBoolean(section.edited) && (section.table === undefined || isTable(section.table)));
+    && optionalBoolean(section.edited) && (section.table === undefined || isTable(section.table))
+    && (section.basis === undefined || (typeof section.basis === 'string' && section.basis.length <= 40))
+    && (section.review === undefined || (Array.isArray(section.review) && section.review.length <= 50 && section.review.every(shortText))));
 }
 
 const planIds = ['need', 'question', 'design', 'schedule', 'measure', 'expected'];
@@ -269,10 +274,18 @@ export function parseBackup(text: string): Project {
   }
   const name = value.name ?? '';
   if (typeof name !== 'string' || name.length > 80) throw new Error('백업의 프로젝트 이름을 확인해 주세요.');
+  // Peer comments and the teacher's own timing were added later still; both are optional.
+  const reviews = value.reviews;
+  if (reviews !== undefined && (!Array.isArray(reviews) || reviews.length > reviewLimit || !reviews.every(isPeerReview))) throw new Error('백업의 동료 검토 의견을 확인해 주세요.');
+  const stats = value.stats;
+  const day = (item: unknown) => item === undefined || (typeof item === 'string' && item.length <= 40);
+  if (stats !== undefined && !(record(stats) && day(stats.startedAt) && day(stats.firstDraftAt)
+    && (stats.exported === undefined || (record(stats.exported) && day(stats.exported.plan) && day(stats.exported.report))))) throw new Error('백업의 작성 기록을 확인해 주세요.');
   return {
     version: 2, profileId, profileRevision: value.profileRevision, inputs: value.inputs as Research, evidence: value.evidence as Evidence, draft,
     history: history.map(item => ({ ...(item as DraftVersion), draft: readDraft((item as Record<string, unknown>).draft, 2) })),
     ignoredFindings: ignored as string[], name,
+    ...(reviews ? { reviews: reviews as PeerReview[] } : {}), ...(stats ? { stats: stats as ProjectStats } : {}),
   };
 }
 

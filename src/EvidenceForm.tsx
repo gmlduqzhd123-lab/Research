@@ -5,18 +5,20 @@ import { Field, objectParticle } from './Field';
 
 function MetricFields({ metric, index, classSize, onChange, onRemove }: { metric: Metric; index: number; classSize: string; onChange: (metric: Metric) => void; onRemove: () => void }) {
   const update = <K extends keyof Metric>(key: K, value: Metric[K]) => onChange({ ...metric, [key]: value });
-  const { comparable, validValues, difference, overClass } = summarizeMetric(metric, classSize);
+  const { comparable, validValues, difference, overClass, countsFit, shares } = summarizeMetric(metric, classSize);
   return <div className="lesson metric">
     <div className="lesson-head"><strong>지표 {index + 1}</strong><button type="button" className="text-button" aria-label={`지표 ${index + 1} 삭제`} onClick={onRemove}>삭제</button></div>
     <div className="field-grid">
       <Field label="측정 지표" inputId={`metric-${index}-label`}>{id => <input id={id} value={metric.label} maxLength={80} placeholder="예: 증거 기반 설명 점수" onChange={e => update('label', e.target.value)} />}</Field>
       <Field label="단위" inputId={`metric-${index}-unit`}>{id => <input id={id} value={metric.unit} maxLength={12} placeholder="예: 점, %" onChange={e => update('unit', e.target.value)} />}</Field>
       {([['before', '사전 값'], ['beforeN', '사전 유효 인원'], ['after', '사후 값'], ['afterN', '사후 유효 인원']] as const).map(([key, label]) => <Field label={label} key={key} inputId={`metric-${index}-${key}`}>{id => <input id={id} inputMode={key.endsWith('N') ? 'numeric' : 'decimal'} maxLength={14} value={metric[key]} onChange={e => update(key, e.target.value)} />}</Field>)}
+      <Field label="사전 측정일" inputId={`metric-${index}-beforeDate`}>{id => <input type="date" id={id} value={metric.beforeDate ?? ''} onChange={e => update('beforeDate', e.target.value)} />}</Field>
+      <Field label="사후 측정일" inputId={`metric-${index}-afterDate`}>{id => <input type="date" id={id} value={metric.afterDate ?? ''} onChange={e => update('afterDate', e.target.value)} />}</Field>
       <Field label="결측·제외 기준" wide inputId={`metric-${index}-missing`}>{id => <input id={id} value={metric.missing} maxLength={200} placeholder="예: 사후 검사 결석 2명은 사전·사후 모두에서 제외" onChange={e => update('missing', e.target.value)} />}</Field>
     </div>
     <label className="check-field"><input type="checkbox" checked={metric.sameGroup} onChange={e => update('sameGroup', e.target.checked)} /> 같은 학생을 동일한 지표와 단위로 비교했습니다.</label>
     {overClass && <div className="inline-note alert-note" id={`metric-${index}-over`}>유효 인원이 연구 기본 정보의 인원({classSize.trim()}명)보다 많습니다. 다른 학급의 집계가 섞이지 않았는지 확인해 주세요. 확인 전까지 변화량을 비교하지 않습니다.</div>}
-    {metric.before && metric.after && !overClass && <div className="inline-note" role="status">{comparable ? `사후 − 사전: ${difference! > 0 ? '+' : ''}${difference}${metric.unit.trim() === '%' ? '%p' : ` ${metric.unit}`}` : (validValues ? '비교 조건을 확인하기 전까지 변화량 해석을 보류합니다.' : '집계값과 단위를 확인해 주세요.')}</div>}
+    {metric.before && metric.after && !overClass && <div className="inline-note" role="status">{comparable ? `사후 − 사전: ${difference! > 0 ? '+' : ''}${difference}${metric.unit.trim() === '%' ? '%p' : ` ${metric.unit}`}${shares.before !== null && shares.after !== null ? ` (유효 인원 중 ${shares.before}% → ${shares.after}%)` : ''}` : !countsFit ? '단위가 ‘명’인 지표는 0 이상, 유효 인원 이하의 정수로 적어 주세요.' : (validValues ? '비교 조건을 확인하기 전까지 변화량 해석을 보류합니다.' : '집계값과 단위를 확인해 주세요.')}</div>}
   </div>;
 }
 
@@ -58,7 +60,7 @@ export function EvidenceForm({ profile, evidence, classSize, planned, hasDraft, 
     requestAnimationFrame(() => document.getElementById(target)?.focus());
   };
   const coverage = plannedStatus(evidence, planned);
-  const dateIssues = lessonDateIssues(evidence.lessons, planned);
+  const dateIssues = lessonDateIssues(evidence.lessons, planned, undefined, classSize);
   const updateLesson = <K extends keyof Lesson>(lessonId: string, key: K, value: Lesson[K]) => change({ ...evidence, lessons: evidence.lessons.map(lesson => lesson.id === lessonId ? { ...lesson, [key]: value } : lesson) });
   const nextPlanned = planned.find(item => !evidence.lessons.some(lesson => lesson.planned === item)) ?? '';
   const entered = evidenceEntered(evidence);
@@ -103,6 +105,8 @@ export function EvidenceForm({ profile, evidence, classSize, planned, hasDraft, 
             <Field label={lesson.status === 'skipped' ? '예정일' : '실행일'} inputId={`lesson-${index}-date`}>{id => <input type="date" id={id} value={lesson.date} aria-describedby={dateIssues.some(item => item.index === index) ? `lesson-${index}-issues` : undefined} onChange={e => updateLesson(lesson.id, 'date', e.target.value)} />}</Field>
             <Field label={lesson.status === 'skipped' ? '계획했던 활동' : '수업 활동'} inputId={`lesson-${index}-activity`}>{id => <input id={id} maxLength={180} value={lesson.activity} placeholder="예: 증거를 골라 모둠에서 비교하기" onChange={e => updateLesson(lesson.id, 'activity', e.target.value)} />}</Field>
             {lesson.status !== 'done' && <Field label={lesson.status === 'skipped' ? '실행하지 못한 이유' : '바꾼 점과 이유'} inputId={`lesson-${index}-note`} wide>{id => <input id={id} maxLength={300} value={lesson.note} placeholder={lesson.status === 'skipped' ? '예: 학교 행사로 차시 취소, 다음 주에 통합 운영' : '예: 모둠 토의 시간을 늘리고 개인 기록지를 줄임'} onChange={e => updateLesson(lesson.id, 'note', e.target.value)} />}</Field>}
+            {lesson.status !== 'skipped' && <Field label="실제 참여 인원" inputId={`lesson-${index}-participants`}>{id => <input id={id} inputMode="numeric" maxLength={3} value={lesson.participants ?? ''} placeholder={classSize.trim() ? `예: ${classSize.trim()}` : '예: 23'} onChange={e => updateLesson(lesson.id, 'participants', e.target.value)} />}</Field>}
+            {lesson.status !== 'skipped' && <Field label="산출물 위치" inputId={`lesson-${index}-artifact`}>{id => <input id={id} maxLength={120} value={lesson.artifact ?? ''} placeholder="예: 부록 3 활동지(익명화)" onChange={e => updateLesson(lesson.id, 'artifact', e.target.value)} />}</Field>}
             {lesson.status !== 'skipped' && <Field label="관찰 내용" inputId={`lesson-${index}-observation`} wide>{id => <textarea id={id} rows={2} maxLength={500} value={lesson.observation} placeholder="개인 식별 정보 없이 관찰한 행동을 적어 주세요." onChange={e => updateLesson(lesson.id, 'observation', e.target.value)} />}</Field>}
           </div>
           {dateIssues.some(item => item.index === index) && <ul className="lesson-issues" id={`lesson-${index}-issues`}>

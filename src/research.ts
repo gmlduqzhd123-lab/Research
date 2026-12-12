@@ -1,4 +1,5 @@
 import { getProfile, profile, type ContestProfile, type ProfileId } from './competition';
+import type { PeerReview } from './review';
 
 export type Research = {
   title: string;
@@ -13,7 +14,13 @@ export type Research = {
 
 export type LessonStatus = 'done' | 'changed' | 'skipped';
 /** One lesson as it actually ran, linked to the planned lesson it carries out. */
-export type Lesson = { id: string; date: string; activity: string; observation: string; planned: string; status: LessonStatus; note: string };
+export type Lesson = {
+  id: string; date: string; activity: string; observation: string; planned: string; status: LessonStatus; note: string;
+  /** Students who actually took part, when it differs from the class or is worth recording. */
+  participants?: string;
+  /** Where the anonymised student work is kept, e.g. “부록 3 활동지”. */
+  artifact?: string;
+};
 export type Metric = {
   id: string;
   label: string;
@@ -25,11 +32,20 @@ export type Metric = {
   sameGroup: boolean;
   /** How absent or excluded students were handled. */
   missing: string;
+  /** Measurement dates as YYYY-MM-DD. */
+  beforeDate?: string;
+  afterDate?: string;
 };
 export type Evidence = { lessons: Lesson[]; metrics: Metric[] };
 export type Kind = 'plan' | 'report';
 export type DataTable = { title: string; headers: [string, string, string, string]; rows: [string, string, string, string][] };
-export type Section = { id: string; title: string; paragraphs: string[]; table?: DataTable; missing?: boolean; edited?: boolean };
+export type Section = {
+  id: string; title: string; paragraphs: string[]; table?: DataTable; missing?: boolean; edited?: boolean;
+  /** Fingerprint of the automatic text and table an edited section started from. */
+  basis?: string;
+  /** The newer automatic text, kept when the evidence behind an edited section changed; the teacher re-checks it. */
+  review?: string[];
+};
 export type Draft = {
   inputs: Research; evidence: Evidence; plan: Section[]; report: Section[];
   /** Summary items the teacher wrote, aligned with the contest's summary headings; `null` keeps the automatic text. */
@@ -50,7 +66,12 @@ export type Project = {
   ignoredFindings: string[];
   /** The teacher's own name for the project; empty means one is made from the inputs. */
   name: string;
+  /** Colleagues' comments loaded from review files, newest first. */
+  reviews?: PeerReview[];
+  /** When the teacher reached each step; kept in this browser and the backup only, never sent anywhere. */
+  stats?: ProjectStats;
 };
+export type ProjectStats = { startedAt?: string; firstDraftAt?: string; exported?: Partial<Record<Kind, string>> };
 export const historyLimit = 10;
 export const metricLimit = 5;
 
@@ -164,9 +185,14 @@ export function summarizeMetric(metric: Metric, classSize = '') {
   const hasLabel = Boolean(tidy(metric.label) && tidy(metric.unit));
   const limit = sampleSize(tidy(classSize)) ? Number(tidy(classSize)) : null;
   const overClass = limit !== null && [metric.beforeN, metric.afterN].some(value => sampleSize(value) && Number(value) > limit);
-  const comparable = hasLabel && validValues && sizesReady && !overClass && Number(metric.beforeN) === Number(metric.afterN) && metric.sameGroup;
+  // A count of students (unit 명) is also shown as a share of the valid count.
+  const counted = tidy(metric.unit) === '명';
+  const countsFit = !counted || !sizesReady || [[metric.before, metric.beforeN], [metric.after, metric.afterN]].every(([value, n]) => /^\d+$/.test(value) && Number(value) <= Number(n));
+  const comparable = hasLabel && validValues && countsFit && sizesReady && !overClass && Number(metric.beforeN) === Number(metric.afterN) && metric.sameGroup;
   const difference = comparable ? Number((Number(metric.after) - Number(metric.before)).toFixed(4)) : null;
-  return { validValues, sizesReady, hasLabel, overClass, comparable, difference };
+  const share = (value: string, n: string) => counted && validValues && countsFit && sampleSize(n) ? Number((Number(value) / Number(n) * 100).toFixed(1)) : null;
+  const shares = { before: share(metric.before, metric.beforeN), after: share(metric.after, metric.afterN) };
+  return { validValues, sizesReady, hasLabel, overClass, countsFit, comparable, difference, shares };
 }
 
 /** Today in the teacher's time zone as YYYY-MM-DD, the format of a date input. */
@@ -181,7 +207,7 @@ export type LessonDateIssue = { lessonId: string; index: number; level: 'fix' | 
  * Date problems a reviewer would notice in the lesson log: a lesson recorded as run after today,
  * a lesson run “as planned” before an earlier planned lesson, and the same planned lesson chosen twice.
  */
-export function lessonDateIssues(lessons: readonly Lesson[], planned: readonly string[], today = localToday()): LessonDateIssue[] {
+export function lessonDateIssues(lessons: readonly Lesson[], planned: readonly string[], today = localToday(), classSize = ''): LessonDateIssue[] {
   const issues: LessonDateIssue[] = [];
   const dated = (lesson: Lesson) => /^\d{4}-\d{2}-\d{2}$/.test(lesson.date);
   lessons.forEach((lesson, index) => {
@@ -194,6 +220,8 @@ export function lessonDateIssues(lessons: readonly Lesson[], planned: readonly s
         && planned.indexOf(other.planned) < order && other.date > lesson.date);
       if (earlier) add(`계획 순서로는 ${earlier.planned} 뒤인데 실행일이 더 이릅니다. 순서를 바꿨다면 실행 상태를 ‘바꿔서 실행’으로 고르고 이유를 적어 주세요.`);
     }
+    const joined = tidy(lesson.participants ?? '');
+    if (joined && sampleSize(tidy(classSize)) && /^\d{1,3}$/.test(joined) && Number(joined) > Number(tidy(classSize))) add(`참여 인원(${joined}명)이 연구 대상 인원(${tidy(classSize)}명)보다 많습니다.`);
     if (lesson.planned) {
       const others = lessons.map((other, i) => other !== lesson && other.planned === lesson.planned ? i + 1 : 0).filter(Boolean);
       if (others.length) add(`같은 계획 차시(${lesson.planned})를 기록 ${others.join(', ')}에서도 골랐습니다. 나눠 운영했다면 그대로 두어도 됩니다.`, 'note');
@@ -220,6 +248,12 @@ function lessonActivity(lesson: Lesson) {
 const formatDate = (day: string) => day.replace(/^(\d{4})-(\d{2})-(\d{2})$/, (_, y, m, d) => `${y}. ${Number(m)}. ${Number(d)}.`);
 const signed = (value: number) => `${value > 0 ? '+' : ''}${value}`;
 const unitSuffix = (metric: Metric) => tidy(metric.unit) === '%' ? '%p' : tidy(metric.unit);
+const validDay = (day = '') => /^\d{4}-\d{2}-\d{2}$/.test(day);
+/** A before or after cell: value, valid count, share for counts of students, and the measurement date. */
+function metricCell(value: string, n: string, share: number | null, day?: string) {
+  const size = sampleSize(n) ? `${n}명${share !== null ? ` 중 ${share}%` : ''}` : '인원 미입력';
+  return `${value} (${size}${validDay(day) ? `, ${formatDate(day!)} 측정` : ''})`;
+}
 
 export function reportEvidence(evidence: Evidence, profileId: ProfileId = profile.id, planned: readonly string[] = [], classSize = ''): Section[] {
   const lessons = recordedLessons(evidence);
@@ -232,7 +266,12 @@ export function reportEvidence(evidence: Evidence, profileId: ProfileId = profil
     `등록한 실행 기록 ${lessons.length}건을 정리했다(계획대로 ${count('done')}건, 바꿔서 실행 ${count('changed')}건, 실행하지 못함 ${count('skipped')}건).${period}${coverage}`,
   ], {
     title: '계획 대비 수업 실행 기록', headers: ['계획 차시', '실행일', '실제 활동', '관찰 내용'],
-    rows: lessons.map(lesson => [lesson.planned || '계획 외 활동', lesson.date || '일자 확인 필요', lessonActivity(lesson), tidy(lesson.observation) || (lesson.status === 'skipped' ? '해당 없음' : '관찰 미입력')]),
+    rows: lessons.map(lesson => [
+      lesson.planned || '계획 외 활동',
+      `${lesson.date || '일자 확인 필요'}${/^\d{1,3}$/.test(tidy(lesson.participants ?? '')) && lesson.status !== 'skipped' ? ` · 참여 ${tidy(lesson.participants!)}명` : ''}`,
+      lessonActivity(lesson),
+      `${tidy(lesson.observation) || (lesson.status === 'skipped' ? '해당 없음' : '관찰 미입력')}${tidy(lesson.artifact ?? '') ? ` (산출물: ${tidy(lesson.artifact!)})` : ''}`,
+    ]),
   }) : row('practice', '실제 수업 운영', ['실제 실행 내용 입력 필요: 수업 날짜, 활동, 관찰을 등록한다.'], undefined, true);
 
   const measured = evidence.metrics.map(metric => ({ metric, stats: summarizeMetric(metric, classSize) })).filter(item => item.stats.hasLabel && item.stats.validValues);
@@ -259,9 +298,9 @@ export function reportEvidence(evidence: Evidence, profileId: ProfileId = profil
     headers: ['지표(단위)', '사전 값 (유효 인원)', '사후 값 (유효 인원)', '변화(사후 − 사전)'],
     rows: measured.map(({ metric, stats }) => [
       `${tidy(metric.label)} (${tidy(metric.unit)})`,
-      `${metric.before} (${sampleSize(metric.beforeN) ? `${metric.beforeN}명` : '인원 미입력'})`,
-      `${metric.after} (${sampleSize(metric.afterN) ? `${metric.afterN}명` : '인원 미입력'})`,
-      stats.difference === null ? '비교 조건 확인 필요' : `${signed(stats.difference)}${unitSuffix(metric)}`,
+      metricCell(metric.before, metric.beforeN, stats.shares.before, metric.beforeDate),
+      metricCell(metric.after, metric.afterN, stats.shares.after, metric.afterDate),
+      stats.difference === null ? '비교 조건 확인 필요' : `${signed(stats.difference)}${unitSuffix(metric)}${stats.shares.before !== null && stats.shares.after !== null ? ` (${signed(Number((stats.shares.after - stats.shares.before).toFixed(1)))}%p)` : ''}`,
     ]),
   }, !allComparable) : row('results', '검증과 결과', ['사후 자료 입력 필요: 지표명, 비교할 사전·사후 집계와 유효 인원을 등록한다.'], undefined, true);
 
@@ -332,11 +371,42 @@ export const localDraftProvider: DraftProvider = {
   },
 };
 
+/** A short fingerprint of a section's automatic content: its paragraphs and table. */
+export function sectionBasis(section: Pick<Section, 'paragraphs' | 'table'>) {
+  const text = JSON.stringify([section.paragraphs, section.table?.rows ?? null, section.table?.title ?? null]);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return `${hash.toString(16).padStart(8, '0')}-${text.length}`;
+}
+
+/**
+ * Keeps the teacher's edited paragraphs in newly generated sections. When the automatic content an
+ * edit started from has changed (other inputs, lessons or numbers), the newer automatic text is kept
+ * as `review` so the teacher can check figures and interpretation against it.
+ */
 export function carryEdits(next: Section[], current: Section[]) {
   return next.map(section => {
     const previous = current.find(item => item.id === section.id);
-    return previous?.edited ? { ...section, paragraphs: previous.paragraphs, edited: true } : section;
+    if (!previous?.edited) return section;
+    const now = sectionBasis(section);
+    // Edits saved before fingerprints existed have no basis; the current automatic content becomes it.
+    const basis = previous.basis ?? now;
+    const carried: Section = { ...section, paragraphs: previous.paragraphs, edited: true, basis };
+    if (basis !== now) carried.review = section.paragraphs;
+    return carried;
   });
+}
+
+/** Marks an edited section as checked against the newer automatic text, keeping the teacher's text. */
+export function acceptReview(section: Section): Section {
+  if (!section.review) return section;
+  const { review, ...rest } = section;
+  return { ...rest, basis: sectionBasis({ paragraphs: review, table: section.table }) };
+}
+
+/** Edited sections whose evidence changed after the edit, in document order. */
+export function sectionsToRecheck(draft: Draft) {
+  return (['plan', 'report'] as const).flatMap(kind => draft[kind].filter(section => section.edited && section.review).map(section => ({ kind, id: section.id, title: section.title })));
 }
 
 export function updateReport(draft: Draft, evidence: Evidence, profileId: ProfileId = profile.id): Draft {
@@ -474,10 +544,13 @@ export function criteriaForSection<T extends CriterionLike>(criteria: readonly T
 
 export const reviewDone = (status: string) => status === '기록 입력됨' || status === '비교 조건 입력됨';
 
-export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, identityFindings = 0, planPhrasesFound = 0, summaryIssue = false, dateIssues = 0) {
+export type ReviewExtras = { identityFindings?: number; planPhrases?: number; summaryIssue?: boolean; dateIssues?: number; recheck?: number; aiPending?: boolean };
+
+export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, extras: ReviewExtras = {}) {
+  const { identityFindings = 0, planPhrases: planPhrasesFound = 0, summaryIssue = false, dateIssues = 0, recheck = 0, aiPending = false } = extras;
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   // The identity check stays manual unless the automatic scan found something to fix.
-  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : []), ...(summaryIssue ? ['보완 필요'] : []), ...(dateIssues ? ['보완 필요'] : [])];
+  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : []), ...(summaryIssue ? ['보완 필요'] : []), ...(dateIssues ? ['보완 필요'] : []), ...(recheck ? ['보완 필요'] : []), ...(aiPending ? ['직접 확인'] : [])];
   return {
     attention: list.filter(status => status === '보완 필요').length,
     manual: list.filter(status => status === '직접 확인').length,
@@ -635,3 +708,24 @@ export function projectProgress(project: Project) {
   if (project.draft) return '초안 있음';
   return Object.values(project.inputs).some(value => value.trim()) || evidenceEntered(project.evidence) ? '작성 중' : '';
 }
+
+/** Records the first time a step was reached; later visits keep the first time. */
+export function markStat(project: Project, step: 'startedAt' | 'firstDraftAt' | Kind, now = new Date().toISOString()): Project {
+  const stats = project.stats ?? {};
+  if (step === 'plan' || step === 'report') {
+    if (stats.exported?.[step]) return project;
+    return { ...project, stats: { ...stats, exported: { ...stats.exported, [step]: now } } };
+  }
+  if (stats[step]) return project;
+  return { ...project, stats: { ...stats, [step]: now } };
+}
+
+/** One line on the teacher's own pace: time from the first input to the first draft and which documents were exported. */
+export function statsSummary(stats: ProjectStats | undefined, labels: Record<Kind, string>) {
+  if (!stats?.startedAt) return '';
+  const minutes = stats.firstDraftAt ? Math.max(0, Math.round((Date.parse(stats.firstDraftAt) - Date.parse(stats.startedAt)) / 60_000)) : null;
+  const draft = minutes === null ? '첫 초안 전' : minutes < 1 ? '첫 초안까지 1분 이내' : minutes < 120 ? `첫 초안까지 ${minutes}분` : `첫 초안까지 ${Math.round(minutes / 60)}시간`;
+  const exported = (['plan', 'report'] as const).filter(kind => stats.exported?.[kind]).map(kind => labels[kind]);
+  return `${draft} · ${exported.length ? `${exported.join('·')} 출력함` : '아직 출력 전'}`;
+}
+
