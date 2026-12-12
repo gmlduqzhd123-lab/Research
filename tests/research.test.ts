@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { acceptReview, sectionBasis, sectionsToRecheck, lessonDateIssues, blankEvidence, blankLesson, blankMetric, changedSections, clipSentences, summaryCheck, summaryItems, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
+import { markStat, statsSummary, acceptReview, sectionBasis, sectionsToRecheck, lessonDateIssues, blankEvidence, blankLesson, blankMetric, changedSections, clipSentences, summaryCheck, summaryItems, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
 import { newProject, type Project } from '../src/research';
 import type { ProfileId } from '../src/competition';
 import { makeFullBackup, parseBackup, parseFullBackup, planRestore, projectLimit } from '../src/storage';
@@ -383,4 +383,17 @@ test('records participants, work samples, measurement dates and shares for count
   assert.equal(summarizeMetric({ ...metric, after: '30' }).comparable, false, 'a count larger than the valid count is not compared');
   assert.equal(summarizeMetric({ ...metric, after: '2.5' }).countsFit, false);
   assert.match(lessonDateIssues([{ ...lesson, participants: '30' }], [], '2026-12-01', '24')[0].message, /참여 인원\(30명\)이 연구 대상 인원\(24명\)보다 많습니다/);
+});
+
+test('keeps the teacher’s own first times without overwriting them', () => {
+  const labels = { plan: '연구계획서', report: '연구보고서' };
+  let project = markStat(newProject(blankProject.profileId), 'startedAt', '2026-12-01T09:00:00Z');
+  assert.equal(statsSummary(project.stats, labels), '첫 초안 전 · 아직 출력 전');
+  project = markStat(project, 'startedAt', '2026-12-02T09:00:00Z');
+  project = markStat(project, 'firstDraftAt', '2026-12-01T09:04:00Z');
+  project = markStat(markStat(project, 'report', '2026-12-03T00:00:00Z'), 'report', '2026-12-04T00:00:00Z');
+  assert.equal(project.stats?.startedAt, '2026-12-01T09:00:00Z');
+  assert.equal(project.stats?.exported?.report, '2026-12-03T00:00:00Z');
+  assert.equal(statsSummary(project.stats, labels), '첫 초안까지 4분 · 연구보고서 출력함');
+  assert.equal(statsSummary(undefined, labels), '');
 });

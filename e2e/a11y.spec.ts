@@ -1,9 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { goToStep, makeExampleDraft, recordEvidence, startContest } from './helpers';
+import { download, goToStep, makeExampleDraft, recordEvidence, startContest } from './helpers';
 
-async function check(page: Page, name: string) {
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze();
+async function check(page: Page, name: string, include?: string) {
+  const builder = new AxeBuilder({ page });
+  // An open dropdown covers part of the page behind it, which was checked on its own just before.
+  if (include) builder.include(include);
+  const results = await builder.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze();
   // Minor findings are left out; moderate ones such as content outside landmarks count.
   const serious = results.violations.filter(item => item.impact !== 'minor');
   expect(serious.map(item => `${item.id}: ${item.nodes.slice(0, 3).map(node => node.target.join(' ')).join(', ')}`), name).toEqual([]);
@@ -17,7 +20,7 @@ test('주요 화면에 중간 이상 접근성 위반이 없다', async ({ page 
   await makeExampleDraft(page);
   await check(page, '초안 편집');
   await page.getByRole('button', { name: /^프로젝트/ }).click();
-  await check(page, '프로젝트 메뉴');
+  await check(page, '프로젝트 메뉴', '.menu-container');
   await page.keyboard.press('Escape');
   await recordEvidence(page);
   await page.getByRole('button', { name: '+ 기록 추가' }).click();
@@ -45,4 +48,10 @@ test('요약서 편집기와 입력 경고에도 중간 이상 접근성 위반�
   await page.locator('#lesson-1-date').fill('2099-03-02');
   await page.locator('#lesson-1-activity').fill('가상 활동');
   await check(page, '인원·날짜 경고');
+  await goToStep(page, /점검·출력/);
+  const request = await download(page, () => page.getByRole('button', { name: '검토 요청 파일 내려받기' }).click());
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'request.json', mimeType: 'application/json', buffer: request });
+  await page.locator('#comment-report-results').fill('의견');
+  await check(page, '동료 검토 화면');
 });

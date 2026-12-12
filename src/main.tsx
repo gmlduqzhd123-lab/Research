@@ -13,7 +13,7 @@ import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { PrintPreview } from './PrintPreview';
-import { researchTitle, acceptReview, sectionBasis, contestProgress, projectProgress, carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { markStat, statsSummary, researchTitle, acceptReview, sectionBasis, contestProgress, projectProgress, carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { activeProjectPreference, allBackupPreference, backupPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
 import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
@@ -121,6 +121,11 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     listProjects(profileId).then(list => { if (active) setProjectList(list); }).catch(() => {});
     return () => { active = false; };
   }, [ready, projectMenu, profileId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    // The teacher's own timing starts with the first thing written; it stays in this browser and the backup.
+    if (ready && !project.stats?.startedAt && projectProgress(project)) setProject(current => markStat(current, 'startedAt'));
+  }, [ready, project, setProject]);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -252,7 +257,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       generated.report = carryEdits(generated.report, project.draft.report);
       if (project.draft.summary) generated.summary = project.draft.summary;
     }
-    setProject(current => ({ ...replaceDraft(current, generated, '초안 다시 만들기 전'), profileRevision: profile.revision }));
+    setProject(current => markStat({ ...replaceDraft(current, generated, '초안 다시 만들기 전'), profileRevision: profile.revision }, 'firstDraftAt'));
     setEvidenceConfirmation('');
     setKind('plan');
     setSectionId('');
@@ -421,6 +426,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
         ? await (await import('./hwpx').catch(missing)).makeHwpx(project.draft, kind, profileId)
         : await (await import('./docx').catch(missing)).makeDocx(project.draft, kind, profileId);
       downloadFile(file, `${profile.title} ${labels[kind]}.${format}`);
+      setProject(current => markStat(current, kind));
       setNotice(`${labels[kind]} ${format.toUpperCase()}를 내려받았습니다.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '파일 생성에 실패했습니다.');
@@ -533,7 +539,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
         <div className="top-actions">{saveStatus('header-save')}
           <button className="button light ys-top" type="button" data-ys-install>📲 <span className="ys-wide">앱 </span>설치</button>
           <button className="button light ys-top" type="button" data-qr aria-label="QR 코드로 접속">📱 QR</button>
-          <ProjectMenu open={projectMenu} disabled={!ready} title={profile.title} lastBackup={lastBackup} persisted={persisted} project={project} projects={projects} slot={slot}
+          <ProjectMenu stats={statsSummary(project.stats, labels)} open={projectMenu} disabled={!ready} title={profile.title} lastBackup={lastBackup} persisted={persisted} project={project} projects={projects} slot={slot}
             onToggle={() => setProjectMenu(value => !value)} onClose={closeProjectMenu} onRename={name => setProject(current => ({ ...current, name }))} onSwitch={switchProject}
             onCreate={createProject} onDuplicate={duplicateProject} onBackup={downloadBackup} onAllBackup={downloadAllBackup} onImport={() => inputFile.current?.click()} onDelete={resetProject} />
           <input type="file" accept="application/json,.json" ref={inputFile} hidden onChange={importBackup} />

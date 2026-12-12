@@ -708,3 +708,24 @@ export function projectProgress(project: Project) {
   if (project.draft) return '초안 있음';
   return Object.values(project.inputs).some(value => value.trim()) || evidenceEntered(project.evidence) ? '작성 중' : '';
 }
+
+/** Records the first time a step was reached; later visits keep the first time. */
+export function markStat(project: Project, step: 'startedAt' | 'firstDraftAt' | Kind, now = new Date().toISOString()): Project {
+  const stats = project.stats ?? {};
+  if (step === 'plan' || step === 'report') {
+    if (stats.exported?.[step]) return project;
+    return { ...project, stats: { ...stats, exported: { ...stats.exported, [step]: now } } };
+  }
+  if (stats[step]) return project;
+  return { ...project, stats: { ...stats, [step]: now } };
+}
+
+/** One line on the teacher's own pace: time from the first input to the first draft and which documents were exported. */
+export function statsSummary(stats: ProjectStats | undefined, labels: Record<Kind, string>) {
+  if (!stats?.startedAt) return '';
+  const minutes = stats.firstDraftAt ? Math.max(0, Math.round((Date.parse(stats.firstDraftAt) - Date.parse(stats.startedAt)) / 60_000)) : null;
+  const draft = minutes === null ? '첫 초안 전' : minutes < 1 ? '첫 초안까지 1분 이내' : minutes < 120 ? `첫 초안까지 ${minutes}분` : `첫 초안까지 ${Math.round(minutes / 60)}시간`;
+  const exported = (['plan', 'report'] as const).filter(kind => stats.exported?.[kind]).map(kind => labels[kind]);
+  return `${draft} · ${exported.length ? `${exported.join('·')} 출력함` : '아직 출력 전'}`;
+}
+
