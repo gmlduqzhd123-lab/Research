@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { download, goToStep, makeExampleDraft, readHwpx, recordEvidence, startContest } from './helpers';
+import { download, goToStep, makeExampleDraft, readHwpx, recordEvidence, startContest, storedProjects } from './helpers';
 
 const contests = [
   { id: 'jeonnam', title: '수업혁신사례연구대회', plan: '연구계획서', report: '연구보고서', practice: '실제 수업 운영' },
@@ -238,7 +238,8 @@ test('주의 항목은 식별 정보 아님으로 표시하고, 보고서의 계
   await identity.getByRole('button', { name: '‘광주’ 식별 정보 아님으로 표시' }).click();
   await expect(identity.locator('.finding-list li')).toHaveCount(0);
   await expect(identity).toContainText('식별 정보 아님’으로 표시한 표현 1건');
-  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+  // The save label may still show the previous save, so wait for the mark itself to be stored.
+  await expect.poll(() => storedProjects(page)).toContain('지역명|광주');
   await page.reload();
   await goToStep(page, /점검·출력/);
   await expect(page.locator('#identity-check .finding-list li')).toHaveCount(0);
@@ -272,7 +273,7 @@ test('한 대회에서 프로젝트를 여러 개 만들고, 이름을 바꾸고
   await expect(page.getByLabel('교과·영역')).toHaveValue('');
   await page.getByLabel('교과·영역').fill('사회');
   await expect(page.locator('.contest-project')).toContainText('2개 중 하나');
-  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+  await expect.poll(() => storedProjects(page)).toContain('"subject":"사회"');
 
   await page.reload();
   await expect(page.getByLabel('교과·영역')).toHaveValue('사회');

@@ -66,3 +66,16 @@ export async function readHwpx(page: Page, bytes: Buffer) {
   }, section);
   return { section, body, preview: await zip.file('Preview/PrvText.txt')!.async('string') };
 }
+
+/** Every stored project as JSON, to wait until a change has reached IndexedDB rather than trusting the save label. */
+export function storedProjects(page: Page) {
+  return page.evaluate(() => new Promise<string>((resolve, reject) => {
+    const open = indexedDB.open('elementary-research-studio-v1');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const request = open.result.transaction('project', 'readonly').objectStore('project').getAll();
+      request.onsuccess = () => { open.result.close(); resolve(JSON.stringify(request.result)); };
+      request.onerror = () => reject(request.error);
+    };
+  }));
+}
