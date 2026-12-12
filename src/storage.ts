@@ -1,5 +1,5 @@
-import { getProfile, isProfileId, profile, type ProfileId } from './competition';
-import { blankLesson, blankMetric, historyLimit, metricLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type Research } from './research';
+import { getProfile, isProfileId, profile, profiles, type ProfileId } from './competition';
+import { evidenceEntered, blankLesson, blankMetric, historyLimit, metricLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type Research } from './research';
 
 export type Snapshot = { revision: number; project: Project; savedAt?: string };
 const databaseName = 'elementary-research-studio-v1';
@@ -111,6 +111,78 @@ export async function deleteProject(slot: string) {
   } finally { db.close(); }
 }
 
+/** Every readable project in this browser, contest by contest in the order the picker shows them. */
+export async function listAllProjects(): Promise<SavedProject[]> {
+  return (await Promise.all(profiles.map(item => listProjects(item.id)))).flat();
+}
+
+/** Writes a project over whatever the slot holds; used only for slots a restore found empty or blank. */
+export async function putProject(project: Project, slot: string) {
+  const db = await openDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('project', 'readwrite');
+      const store = transaction.objectStore('project');
+      const request = store.get(slot);
+      request.onsuccess = () => {
+        const revision = Number.isSafeInteger(request.result?.revision) ? request.result.revision : 0;
+        store.put({ revision: revision + 1, project, savedAt: new Date().toISOString() } satisfies Snapshot, slot);
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally { db.close(); }
+}
+
+/** True for a project with nothing written, which a restore may replace. */
+export const isBlankProject = (project: Project) => !project.draft && !Object.values(project.inputs).some(value => value.trim()) && !evidenceEntered(project.evidence);
+
+export const fullBackupKind = 'research-studio-all-projects';
+
+/** One file holding every project of every contest, so a teacher can move all work to another device. */
+export function makeFullBackup(projects: readonly Project[], savedAt = new Date().toISOString()) {
+  return JSON.stringify({ kind: fullBackupKind, version: 1, savedAt, projects }, null, 2);
+}
+
+/** The projects of a full backup, or null when the text is a single project backup. */
+export function parseFullBackup(text: string): Project[] | null {
+  const value: unknown = JSON.parse(text);
+  if (!record(value) || value.kind !== fullBackupKind) return null;
+  if (value.version !== 1 || !Array.isArray(value.projects) || value.projects.length > profiles.length * projectLimit) {
+    throw new Error('전체 백업 파일의 형식을 확인해 주세요.');
+  }
+  return value.projects.map(item => parseBackup(JSON.stringify(item)));
+}
+
+export type RestorePlan = { writes: { slot: string; project: Project }[]; duplicates: number; overLimit: number };
+
+/**
+ * Decides where each project of a full backup goes. Nothing written is overwritten: a project goes to
+ * its contest's first slot if that is empty or blank, otherwise to a new slot. Projects already in the
+ * browser are skipped, and a contest never ends up with more than the project limit.
+ */
+export function planRestore(existing: readonly SavedProject[], incoming: readonly Project[], makeId: () => string): RestorePlan {
+  const known = new Set(existing.filter(item => !isBlankProject(item.project)).map(item => JSON.stringify(item.project)));
+  const taken = new Set(existing.filter(item => !isBlankProject(item.project)).map(item => item.slot));
+  const used = new Set(existing.map(item => item.slot));
+  const plan: RestorePlan = { writes: [], duplicates: 0, overLimit: 0 };
+  for (const project of incoming) {
+    const text = JSON.stringify(project);
+    if (known.has(text) || isBlankProject(project)) { plan.duplicates += 1; continue; }
+    const count = [...taken].filter(slot => slotBelongsTo(slot, project.profileId)).length;
+    if (count >= projectLimit) { plan.overLimit += 1; continue; }
+    const first = defaultSlot(project.profileId);
+    let slot = taken.has(first) ? '' : first;
+    while (!slot || (slot !== first && used.has(slot))) slot = newSlot(project.profileId, makeId());
+    known.add(text);
+    taken.add(slot);
+    used.add(slot);
+    plan.writes.push({ slot, project });
+  }
+  return plan;
+}
+
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const shortText = (value: unknown): value is string => typeof value === 'string' && value.length <= 4000;
 const textFields = (value: unknown, keys: string[]) => record(value) && keys.every(key => shortText(value[key]));
@@ -159,7 +231,9 @@ const reportIds = ['overview', 'method', 'practice', 'results', 'conclusion', 'a
 
 function readDraft(value: unknown, version: 1 | 2): Draft {
   const evidenceValid = version === 1 ? isEvidenceV1 : isEvidence;
-  if (!record(value) || !isInputs(value.inputs) || !evidenceValid(value.evidence) || !isSections(value.plan, planIds) || !isSections(value.report, reportIds)) {
+  const summaryValid = value && record(value) && (value.summary === undefined
+    || (Array.isArray(value.summary) && value.summary.length <= 10 && value.summary.every(item => item === null || shortText(item))));
+  if (!record(value) || !isInputs(value.inputs) || !evidenceValid(value.evidence) || !isSections(value.plan, planIds) || !isSections(value.report, reportIds) || !summaryValid) {
     throw new Error('백업의 문서 구조를 확인해 주세요.');
   }
   const draft = value as unknown as Draft;

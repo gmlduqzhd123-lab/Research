@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankEvidence, blankLesson, blankMetric, changedSections, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
-import type { Project } from '../src/research';
-import { parseBackup } from '../src/storage';
+import { lessonDateIssues, blankEvidence, blankLesson, blankMetric, changedSections, clipSentences, summaryCheck, summaryItems, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
+import { newProject, type Project } from '../src/research';
+import type { ProfileId } from '../src/competition';
+import { makeFullBackup, parseBackup, parseFullBackup, planRestore, projectLimit } from '../src/storage';
 import { documentLabels, getProfile, profiles } from '../src/competition';
 
 test('requires the base research fields and permits an undecided participant count', () => {
@@ -29,6 +30,18 @@ test('only computes a difference for comparable measurements', () => {
   assert.equal(summarizeMetric({ ...matched, sameGroup: false }).difference, null);
   const outcomes = reportEvidence({ ...blankEvidence, metrics: [{ ...matched, unit: '%', after: '101' }] });
   assert.equal(outcomes.find(section => section.id === 'results')?.table, undefined);
+});
+
+test('holds back a comparison whose valid count is larger than the class', () => {
+  const matched = { ...blankMetric, label: '설명 점수', unit: '점', before: '2.3', after: '3.2', beforeN: '24', afterN: '24', sameGroup: true };
+  assert.equal(summarizeMetric(matched, '24').comparable, true);
+  assert.equal(summarizeMetric(matched, '').comparable, true, 'an undecided class size does not block');
+  const over = summarizeMetric({ ...matched, beforeN: '52', afterN: '52' }, '26');
+  assert.equal(over.overClass, true);
+  assert.equal(over.difference, null);
+  const results = reportEvidence({ ...blankEvidence, metrics: [{ ...matched, beforeN: '52', afterN: '52' }] }, undefined, [], '26').find(section => section.id === 'results')!;
+  assert.match(results.paragraphs.join(' '), /유효 인원 확인 필요: 설명 점수 지표의 유효 인원이 연구 대상 인원\(26명\)보다 많다/);
+  assert.equal(results.missing, true);
 });
 
 test('refreshes the report evidence sections while preserving original edits', () => {
@@ -264,4 +277,73 @@ test('keeps identity marks in backups and opens version 2 backups that predate t
   const { ignoredFindings: _, ...older } = project;
   assert.deepEqual(parseBackup(JSON.stringify(older)).ignoredFindings, []);
   assert.throws(() => parseBackup(JSON.stringify({ ...project, ignoredFindings: [1] })), /식별 정보 점검/);
+});
+
+test('builds the summary from whole sentences and keeps the teacher’s items', () => {
+  assert.equal(clipSentences('첫 문장이다. 둘째 문장이다.', 8), '첫 문장이다.');
+  assert.equal(clipSentences('가'.repeat(20), 10), `${'가'.repeat(7)}…`);
+  const id = 'field-national-70-2026';
+  const draft = localDraftProvider.generate(contestExamples[id]!, blankEvidence, id);
+  const items = summaryItems(draft, id)!;
+  assert.equal(items.length, 5);
+  assert.ok(items.every(item => !item.edited && item.text.length <= 175));
+  assert.equal(summaryItems(draft, 'elementary-jeonnam-2026-draft-v1'), null);
+  const edited = { ...draft, summary: [null, '직접 쓴 대상과 기간'] };
+  assert.equal(summaryItems(edited, id)![1].text, '직접 쓴 대상과 기간');
+  assert.equal(summaryItems(edited, id)![1].edited, true);
+  assert.equal(summaryItems(edited, id)![0].text, items[0].text);
+  const check = summaryCheck({ ...draft, summary: Array(5).fill('가'.repeat(1400)) }, id)!;
+  assert.equal(check.limit!.pages, 1);
+  assert.equal(check.over, true);
+  assert.deepEqual(changedSections(draft, edited).map(item => item.id), ['summary']);
+  const restored = parseBackup(JSON.stringify({ ...blankProject, profileId: id, inputs: contestExamples[id], draft: edited }));
+  assert.deepEqual(restored.draft!.summary, [null, '직접 쓴 대상과 기간']);
+  assert.throws(() => parseBackup(JSON.stringify({ ...blankProject, profileId: id, inputs: contestExamples[id], draft: { ...draft, summary: [3] } })), /문서 구조/);
+});
+
+test('a full backup restores every contest without overwriting written work or adding copies', () => {
+  const written = (id: ProfileId, title: string): Project => ({ ...newProject(id), inputs: { ...exampleResearch, title } });
+  const J = 'elementary-jeonnam-2026-draft-v1' as ProfileId, D = 'digital-national-20-2026' as ProfileId;
+  const jeonnam = written(J, '전남 연구');
+  const digital = written(D, '디지털 연구');
+  const text = makeFullBackup([jeonnam, digital, written(D, '디지털 둘째')], '2026-12-01T00:00:00.000Z');
+  const restored = parseFullBackup(text)!;
+  assert.equal(restored.length, 3);
+  assert.equal(parseFullBackup(JSON.stringify(jeonnam)), null, 'a single project backup is not a full backup');
+
+  let n = 0;
+  const id = () => `r${++n}`;
+  // An empty browser: each contest's first project takes the first slot.
+  const fresh = planRestore([], restored, id);
+  assert.deepEqual(fresh.writes.map(item => item.slot), ['current', D, `${D}#r1`]);
+  // A blank first slot may be replaced, written work never is, and the same project is not added twice.
+  const existing = [
+    { slot: 'current', project: newProject(J) },
+    { slot: D, project: written(D, '이미 쓰던 연구') },
+    { slot: `${D}#old`, project: digital },
+  ];
+  const again = planRestore(existing, restored, id);
+  assert.deepEqual(again.writes.map(item => [item.slot, item.project.inputs.title]), [['current', '전남 연구'], [`${D}#r2`, '디지털 둘째']]);
+  assert.equal(again.duplicates, 1);
+  // A contest at the project limit takes no more.
+  const full = Array.from({ length: projectLimit }, (_, i) => ({ slot: i ? `${D}#f${i}` : D, project: written(D, `기존 ${i}`) }));
+  assert.equal(planRestore(full, restored, id).overLimit, 2);
+  assert.throws(() => parseFullBackup(JSON.stringify({ kind: 'research-studio-all-projects', version: 1, projects: [{ version: 9 }] })));
+});
+
+test('points out lesson dates that a reviewer would question', () => {
+  const planned = ['1차시 출발점 확인', '2차시 근거 찾기', '3차시 질문 응답'];
+  const lesson = (id: string, plannedLesson: string, date: string, status: 'done' | 'changed' | 'skipped' = 'done') => ({ ...blankLesson, id, planned: plannedLesson, date, status, activity: '활동' });
+  assert.deepEqual(lessonDateIssues([lesson('a', planned[0], '2026-11-02'), lesson('b', planned[1], '2026-11-09')], planned, '2026-12-01'), []);
+  const issues = lessonDateIssues([
+    lesson('a', planned[0], '2026-11-10'),
+    lesson('b', planned[1], '2026-11-03'),
+    lesson('c', planned[2], '2026-12-20'),
+    lesson('d', planned[2], '2026-11-24', 'changed'),
+    lesson('e', '', '2026-12-30', 'skipped'),
+  ], planned, '2026-12-01');
+  assert.deepEqual(issues.map(item => [item.lessonId, item.level]), [['b', 'fix'], ['c', 'fix'], ['c', 'note'], ['d', 'note']]);
+  assert.match(issues[0].message, /1차시 출발점 확인 뒤인데 실행일이 더 이릅니다/);
+  assert.match(issues[1].message, /오늘 이후/);
+  assert.match(issues[2].message, /기록 4에서도/);
 });

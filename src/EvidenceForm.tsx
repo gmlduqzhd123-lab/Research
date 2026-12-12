@@ -1,0 +1,132 @@
+import { useEffect, useRef, useState } from 'react';
+import { blankLesson, blankMetric, plannedStatus, lessonDateIssues, lessonStatusLabels, metricLimit, newId, type LessonStatus, evidenceEntered, summarizeMetric, type Evidence, type Lesson, type Metric } from './research';
+import type { ContestProfile } from './competition';
+import { Field, objectParticle } from './Field';
+
+function MetricFields({ metric, index, classSize, onChange, onRemove }: { metric: Metric; index: number; classSize: string; onChange: (metric: Metric) => void; onRemove: () => void }) {
+  const update = <K extends keyof Metric>(key: K, value: Metric[K]) => onChange({ ...metric, [key]: value });
+  const { comparable, validValues, difference, overClass } = summarizeMetric(metric, classSize);
+  return <div className="lesson metric">
+    <div className="lesson-head"><strong>지표 {index + 1}</strong><button type="button" className="text-button" aria-label={`지표 ${index + 1} 삭제`} onClick={onRemove}>삭제</button></div>
+    <div className="field-grid">
+      <Field label="측정 지표" inputId={`metric-${index}-label`}>{id => <input id={id} value={metric.label} maxLength={80} placeholder="예: 증거 기반 설명 점수" onChange={e => update('label', e.target.value)} />}</Field>
+      <Field label="단위" inputId={`metric-${index}-unit`}>{id => <input id={id} value={metric.unit} maxLength={12} placeholder="예: 점, %" onChange={e => update('unit', e.target.value)} />}</Field>
+      {([['before', '사전 값'], ['beforeN', '사전 유효 인원'], ['after', '사후 값'], ['afterN', '사후 유효 인원']] as const).map(([key, label]) => <Field label={label} key={key} inputId={`metric-${index}-${key}`}>{id => <input id={id} inputMode={key.endsWith('N') ? 'numeric' : 'decimal'} maxLength={14} value={metric[key]} onChange={e => update(key, e.target.value)} />}</Field>)}
+      <Field label="결측·제외 기준" wide inputId={`metric-${index}-missing`}>{id => <input id={id} value={metric.missing} maxLength={200} placeholder="예: 사후 검사 결석 2명은 사전·사후 모두에서 제외" onChange={e => update('missing', e.target.value)} />}</Field>
+    </div>
+    <label className="check-field"><input type="checkbox" checked={metric.sameGroup} onChange={e => update('sameGroup', e.target.checked)} /> 같은 학생을 동일한 지표와 단위로 비교했습니다.</label>
+    {overClass && <div className="inline-note alert-note" id={`metric-${index}-over`}>유효 인원이 연구 기본 정보의 인원({classSize.trim()}명)보다 많습니다. 다른 학급의 집계가 섞이지 않았는지 확인해 주세요. 확인 전까지 변화량을 비교하지 않습니다.</div>}
+    {metric.before && metric.after && !overClass && <div className="inline-note" role="status">{comparable ? `사후 − 사전: ${difference! > 0 ? '+' : ''}${difference}${metric.unit.trim() === '%' ? '%p' : ` ${metric.unit}`}` : (validValues ? '비교 조건을 확인하기 전까지 변화량 해석을 보류합니다.' : '집계값과 단위를 확인해 주세요.')}</div>}
+  </div>;
+}
+
+export function EvidenceForm({ profile, evidence, classSize, planned, hasDraft, inputsChanged, pending, saveLabel, confirmation, onChange, onApply, onSetup, onSection, onBackup }: {
+  profile: ContestProfile;
+  evidence: Evidence;
+  classSize: string;
+  planned: readonly string[];
+  hasDraft: boolean;
+  inputsChanged: boolean;
+  pending: boolean;
+  saveLabel: string;
+  confirmation: string;
+  onChange: (evidence: Evidence) => void;
+  onApply: () => void;
+  onSetup: () => void;
+  onSection: (id: string) => void;
+  onBackup: () => void;
+}) {
+  // The last deleted record stays restorable until the next edit.
+  const [removed, setRemoved] = useState<{ list: 'lessons'; index: number; item: Lesson; label: string } | { list: 'metrics'; index: number; item: Metric; label: string } | null>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (removed) undoButton.current?.focus(); }, [removed]);
+  const change = (next: Evidence) => { setRemoved(null); onChange(next); };
+  const removeLesson = (index: number) => {
+    setRemoved({ list: 'lessons', index, item: evidence.lessons[index], label: `기록 ${index + 1}` });
+    onChange({ ...evidence, lessons: evidence.lessons.filter((_, i) => i !== index) });
+  };
+  const removeMetric = (index: number) => {
+    setRemoved({ list: 'metrics', index, item: evidence.metrics[index], label: `지표 ${index + 1}` });
+    onChange({ ...evidence, metrics: evidence.metrics.filter((_, i) => i !== index) });
+  };
+  const undoRemove = () => {
+    if (!removed) return;
+    const insert = <T,>(list: readonly T[], item: T) => [...list.slice(0, removed.index), item, ...list.slice(removed.index)];
+    onChange(removed.list === 'lessons' ? { ...evidence, lessons: insert(evidence.lessons, removed.item) } : { ...evidence, metrics: insert(evidence.metrics, removed.item) });
+    const target = removed.list === 'lessons' ? `lesson-${removed.index}-planned` : `metric-${removed.index}-label`;
+    setRemoved(null);
+    requestAnimationFrame(() => document.getElementById(target)?.focus());
+  };
+  const coverage = plannedStatus(evidence, planned);
+  const dateIssues = lessonDateIssues(evidence.lessons, planned);
+  const updateLesson = <K extends keyof Lesson>(lessonId: string, key: K, value: Lesson[K]) => change({ ...evidence, lessons: evidence.lessons.map(lesson => lesson.id === lessonId ? { ...lesson, [key]: value } : lesson) });
+  const nextPlanned = planned.find(item => !evidence.lessons.some(lesson => lesson.planned === item)) ?? '';
+  const entered = evidenceEntered(evidence);
+  const saved = saveLabel === '저장됨' ? '기록 저장됨' : saveLabel === '백업 필요' ? '기록 백업 필요' : '기록 저장 중…';
+  const status = !hasDraft ? '보고서 반영 대기 · 초안 만들기 필요'
+    : inputsChanged ? '기본 정보의 변경 내용을 먼저 초안에 반영해 주세요.'
+    : pending ? `${saved} · 보고서 반영 대기`
+    : entered ? '현재 기록이 보고서에 반영되어 있습니다.'
+    : '아직 입력한 기록이 없습니다. 실행한 차시나 사전·사후 집계를 입력하면 보고서에 반영할 수 있습니다.';
+  return <div className="stack">
+    {confirmation && <section id="evidence-confirmation" tabIndex={-1} className="inline-note evidence-confirmation" aria-label="보고서 반영 완료">
+      <p>{confirmation}</p>
+      <div className="review-actions">
+        <button type="button" className="button light" onClick={() => onSection('practice')}>실천 과정 보기</button>
+        <button type="button" className="button light" onClick={() => onSection('results')}>결과·근거 보기</button>
+        <button type="button" className="text-button" onClick={onBackup}>작업 백업 내려받기</button>
+      </div>
+    </section>}
+    <div className="two-column">
+    <div className="stack">
+      <section className="surface">
+        <div className="card-heading"><div><h2>수업 실행 기록</h2><p>계획한 차시별로 실제 운영한 활동과 관찰을 적어 주세요. 바꿔서 실행했거나 하지 못한 차시도 이유와 함께 남깁니다.</p></div>
+          <button id="add-lesson" className="button light" disabled={evidence.lessons.length >= 40} onClick={() => change({ ...evidence, lessons: [...evidence.lessons, { ...blankLesson, id: newId(), planned: nextPlanned }] })}>+ 기록 추가</button></div>
+        {planned.length > 0 && <div className="plan-coverage" aria-label="계획 차시 기록 현황">
+          <span>계획 차시 기록</span>
+          {planned.map(item => coverage[item] === 'complete' ? <span key={item} className="ok-chip">✓ {item}</span>
+            : coverage[item] === 'draft' ? <span key={item} className="warn-chip" title="실행일과 관찰(또는 사유)을 채우면 완료로 표시됩니다.">작성 중 · {item}</span>
+            : <span key={item} className="status-pill muted-pill">{item}</span>)}
+        </div>}
+        {evidence.lessons.length === 0 && <div className="empty-box">등록한 실행 기록이 없습니다. ‘+ 기록 추가’로 실제 운영한 차시를 적어 주세요.</div>}
+        {evidence.lessons.map((lesson, index) => <div className="lesson" key={lesson.id}>
+          <div className="lesson-head"><strong>기록 {index + 1}</strong><button type="button" className="text-button" aria-label={`기록 ${index + 1} 삭제`} onClick={() => removeLesson(index)}>삭제</button></div>
+          <div className="field-grid">
+            <Field label="계획 차시" inputId={`lesson-${index}-planned`}>{id => <select id={id} value={lesson.planned} onChange={e => updateLesson(lesson.id, 'planned', e.target.value)}>
+              <option value="">계획 외 활동</option>
+              {planned.map(item => <option key={item} value={item}>{item}</option>)}
+              {lesson.planned && !planned.includes(lesson.planned) && <option value={lesson.planned}>{lesson.planned}</option>}
+            </select>}</Field>
+            <Field label="실행 상태" inputId={`lesson-${index}-status`}>{id => <select id={id} value={lesson.status} onChange={e => updateLesson(lesson.id, 'status', e.target.value as LessonStatus)}>
+              {(Object.keys(lessonStatusLabels) as LessonStatus[]).map(key => <option key={key} value={key}>{lessonStatusLabels[key]}</option>)}
+            </select>}</Field>
+            <Field label={lesson.status === 'skipped' ? '예정일' : '실행일'} inputId={`lesson-${index}-date`}>{id => <input type="date" id={id} value={lesson.date} aria-describedby={dateIssues.some(item => item.index === index) ? `lesson-${index}-issues` : undefined} onChange={e => updateLesson(lesson.id, 'date', e.target.value)} />}</Field>
+            <Field label={lesson.status === 'skipped' ? '계획했던 활동' : '수업 활동'} inputId={`lesson-${index}-activity`}>{id => <input id={id} maxLength={180} value={lesson.activity} placeholder="예: 증거를 골라 모둠에서 비교하기" onChange={e => updateLesson(lesson.id, 'activity', e.target.value)} />}</Field>
+            {lesson.status !== 'done' && <Field label={lesson.status === 'skipped' ? '실행하지 못한 이유' : '바꾼 점과 이유'} inputId={`lesson-${index}-note`} wide>{id => <input id={id} maxLength={300} value={lesson.note} placeholder={lesson.status === 'skipped' ? '예: 학교 행사로 차시 취소, 다음 주에 통합 운영' : '예: 모둠 토의 시간을 늘리고 개인 기록지를 줄임'} onChange={e => updateLesson(lesson.id, 'note', e.target.value)} />}</Field>}
+            {lesson.status !== 'skipped' && <Field label="관찰 내용" inputId={`lesson-${index}-observation`} wide>{id => <textarea id={id} rows={2} maxLength={500} value={lesson.observation} placeholder="개인 식별 정보 없이 관찰한 행동을 적어 주세요." onChange={e => updateLesson(lesson.id, 'observation', e.target.value)} />}</Field>}
+          </div>
+          {dateIssues.some(item => item.index === index) && <ul className="lesson-issues" id={`lesson-${index}-issues`}>
+            {dateIssues.filter(item => item.index === index).map((item, i) => <li key={i} className={item.level === 'fix' ? 'alert-note' : undefined}>{item.message}</li>)}
+          </ul>}
+        </div>)}
+      </section>
+      <section className="surface">
+        <div className="card-heading"><div><h2 id="metric-heading" tabIndex={-1}>사전·사후 집계</h2><p>같은 기준으로 측정한 실제 집계값과 유효 인원을 지표별로 기록합니다. 최대 {metricLimit}개까지 넣을 수 있습니다.</p></div>
+          <button id="add-metric" type="button" className="button light" disabled={evidence.metrics.length >= metricLimit} onClick={() => change({ ...evidence, metrics: [...evidence.metrics, { ...blankMetric, id: newId() }] })}>+ 지표 추가</button></div>
+        {evidence.metrics.length === 0 && <div className="empty-box">등록한 지표가 없습니다. ‘+ 지표 추가’로 사전·사후에 같은 기준으로 잰 값을 적어 주세요.</div>}
+        {evidence.metrics.map((metric, index) => <MetricFields key={metric.id} metric={metric} index={index} classSize={classSize}
+          onChange={next => change({ ...evidence, metrics: evidence.metrics.map(item => item.id === metric.id ? next : item) })}
+          onRemove={() => removeMetric(index)} />)}
+        <div className="evidence-actions">
+          <p role="status">{status}</p>
+          {!hasDraft || inputsChanged
+            ? <button className="button light" type="button" onClick={onSetup}>{hasDraft ? '기본 정보 반영하러 가기' : '초안 만들러 가기'}</button>
+            : <button id="apply-evidence" className="button primary" type="button" disabled={!pending} onClick={onApply}>{pending || !entered ? <>보고서에 기록 반영 <span aria-hidden="true">→</span></> : '반영 완료'}</button>}
+        </div>
+      </section>
+    </div>
+    <div className="undo-toast" role="status">{removed && <><span>{removed.label}{objectParticle(removed.label)} 삭제했습니다.</span><button type="button" ref={undoButton} className="text-button" onClick={undoRemove}>되돌리기</button><button type="button" className="text-button" aria-label="삭제 안내 닫기" onClick={() => setRemoved(null)}>닫기</button></>}</div>
+    <aside className="subtle-card"><h2>문서에 반영되는 위치</h2><ol>{(profile.documents?.report.slice(2, 5) ?? ['실제 수업 운영', '검증과 결과', '결론과 제언']).map(title => <li key={title}>{title}</li>)}</ol><p>교사가 편집한 문장은 유지합니다. 표는 지금 입력한 집계와 실행 기록으로 갱신합니다. 반영하기 전 초안은 버전 기록에 남습니다.</p></aside>
+    </div>
+  </div>;
+}

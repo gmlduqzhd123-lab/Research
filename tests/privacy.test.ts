@@ -51,3 +51,10 @@ test('every subject offered in the form has its own lesson strategy', () => {
   const draft = localDraftProvider.generate({ ...exampleResearch, subject: '도덕' }, blankEvidence);
   assert.equal(draft.plan[3].table?.rows[1][2], strategies['도덕'][0]);
 });
+
+test('flags city, county and district names without catching ordinary words', () => {
+  assert.deepEqual(types('순천에서 운영했다'), ['지역명:순천']);
+  assert.deepEqual(types('진도군 소재 학교, 강남구 공개 수업, 순천시 교육청'), ['지역명:진도군', '지역명:강남구', '지역명:순천시']);
+  assert.deepEqual(types('목표 달성을 위해 고양이 그림을 보고 진도를 나갔다. 인성 함양과 서구 문화, 원주율, 경주에서 1등'), []);
+  assert.deepEqual(types('여수 지역 학생'), ['지역명:여수']);
+});

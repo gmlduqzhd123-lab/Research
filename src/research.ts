@@ -30,7 +30,11 @@ export type Evidence = { lessons: Lesson[]; metrics: Metric[] };
 export type Kind = 'plan' | 'report';
 export type DataTable = { title: string; headers: [string, string, string, string]; rows: [string, string, string, string][] };
 export type Section = { id: string; title: string; paragraphs: string[]; table?: DataTable; missing?: boolean; edited?: boolean };
-export type Draft = { inputs: Research; evidence: Evidence; plan: Section[]; report: Section[] };
+export type Draft = {
+  inputs: Research; evidence: Evidence; plan: Section[]; report: Section[];
+  /** Summary items the teacher wrote, aligned with the contest's summary headings; `null` keeps the automatic text. */
+  summary?: (string | null)[];
+};
 export type DraftVersion = { id: string; savedAt: string; reason: string; draft: Draft };
 export type Project = {
   version: 2;
@@ -148,15 +152,54 @@ function sampleSize(value: string) {
   return /^[1-9]\d{0,2}$/.test(value);
 }
 
-export function summarizeMetric(metric: Metric) {
+/**
+ * Whether a metric's before and after values can be compared. `classSize` is the participant count
+ * from the research inputs; a valid count larger than it means the numbers belong to another group.
+ */
+export function summarizeMetric(metric: Metric, classSize = '') {
   const values = [metric.before, metric.after];
   const percent = tidy(metric.unit) === '%';
   const validValues = values.every(value => finiteValue(value) && (!percent || (Number(value) >= 0 && Number(value) <= 100)));
   const sizesReady = sampleSize(metric.beforeN) && sampleSize(metric.afterN);
   const hasLabel = Boolean(tidy(metric.label) && tidy(metric.unit));
-  const comparable = hasLabel && validValues && sizesReady && Number(metric.beforeN) === Number(metric.afterN) && metric.sameGroup;
+  const limit = sampleSize(tidy(classSize)) ? Number(tidy(classSize)) : null;
+  const overClass = limit !== null && [metric.beforeN, metric.afterN].some(value => sampleSize(value) && Number(value) > limit);
+  const comparable = hasLabel && validValues && sizesReady && !overClass && Number(metric.beforeN) === Number(metric.afterN) && metric.sameGroup;
   const difference = comparable ? Number((Number(metric.after) - Number(metric.before)).toFixed(4)) : null;
-  return { validValues, sizesReady, hasLabel, comparable, difference };
+  return { validValues, sizesReady, hasLabel, overClass, comparable, difference };
+}
+
+/** Today in the teacher's time zone as YYYY-MM-DD, the format of a date input. */
+export function localToday(now = new Date()) {
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
+/** `fix` needs correcting before submission; `note` may be intended and only asks the teacher to look. */
+export type LessonDateIssue = { lessonId: string; index: number; level: 'fix' | 'note'; message: string };
+
+/**
+ * Date problems a reviewer would notice in the lesson log: a lesson recorded as run after today,
+ * a lesson run “as planned” before an earlier planned lesson, and the same planned lesson chosen twice.
+ */
+export function lessonDateIssues(lessons: readonly Lesson[], planned: readonly string[], today = localToday()): LessonDateIssue[] {
+  const issues: LessonDateIssue[] = [];
+  const dated = (lesson: Lesson) => /^\d{4}-\d{2}-\d{2}$/.test(lesson.date);
+  lessons.forEach((lesson, index) => {
+    const add = (message: string, level: LessonDateIssue['level'] = 'fix') => issues.push({ lessonId: lesson.id, index, level, message });
+    if (lesson.status !== 'skipped' && dated(lesson) && lesson.date > today) add('실행일이 오늘 이후입니다. 실제로 수업한 날짜인지 확인해 주세요.');
+    const order = planned.indexOf(lesson.planned);
+    if (lesson.status === 'done' && order >= 0 && dated(lesson)) {
+      // Only lessons marked as run as planned; a changed lesson already explains its new order.
+      const earlier = lessons.find(other => other !== lesson && other.status !== 'skipped' && dated(other) && planned.indexOf(other.planned) >= 0
+        && planned.indexOf(other.planned) < order && other.date > lesson.date);
+      if (earlier) add(`계획 순서로는 ${earlier.planned} 뒤인데 실행일이 더 이릅니다. 순서를 바꿨다면 실행 상태를 ‘바꿔서 실행’으로 고르고 이유를 적어 주세요.`);
+    }
+    if (lesson.planned) {
+      const others = lessons.map((other, i) => other !== lesson && other.planned === lesson.planned ? i + 1 : 0).filter(Boolean);
+      if (others.length) add(`같은 계획 차시(${lesson.planned})를 기록 ${others.join(', ')}에서도 골랐습니다. 나눠 운영했다면 그대로 두어도 됩니다.`, 'note');
+    }
+  });
+  return issues;
 }
 
 /** Planned lessons from the plan's schedule table, e.g. “2차시 근거 찾기”. */
@@ -178,7 +221,7 @@ const formatDate = (day: string) => day.replace(/^(\d{4})-(\d{2})-(\d{2})$/, (_,
 const signed = (value: number) => `${value > 0 ? '+' : ''}${value}`;
 const unitSuffix = (metric: Metric) => tidy(metric.unit) === '%' ? '%p' : tidy(metric.unit);
 
-export function reportEvidence(evidence: Evidence, profileId: ProfileId = profile.id, planned: readonly string[] = []): Section[] {
+export function reportEvidence(evidence: Evidence, profileId: ProfileId = profile.id, planned: readonly string[] = [], classSize = ''): Section[] {
   const lessons = recordedLessons(evidence);
   const count = (status: LessonStatus) => lessons.filter(lesson => lesson.status === status).length;
   const unrecorded = planned.filter(item => !lessons.some(lesson => lesson.planned === item));
@@ -192,7 +235,7 @@ export function reportEvidence(evidence: Evidence, profileId: ProfileId = profil
     rows: lessons.map(lesson => [lesson.planned || '계획 외 활동', lesson.date || '일자 확인 필요', lessonActivity(lesson), tidy(lesson.observation) || (lesson.status === 'skipped' ? '해당 없음' : '관찰 미입력')]),
   }) : row('practice', '실제 수업 운영', ['실제 실행 내용 입력 필요: 수업 날짜, 활동, 관찰을 등록한다.'], undefined, true);
 
-  const measured = evidence.metrics.map(metric => ({ metric, stats: summarizeMetric(metric) })).filter(item => item.stats.hasLabel && item.stats.validValues);
+  const measured = evidence.metrics.map(metric => ({ metric, stats: summarizeMetric(metric, classSize) })).filter(item => item.stats.hasLabel && item.stats.validValues);
   const comparable = measured.filter(item => item.stats.comparable);
   const allComparable = measured.length > 0 && comparable.length === measured.length;
   let resultText = '';
@@ -201,7 +244,9 @@ export function reportEvidence(evidence: Evidence, profileId: ProfileId = profil
   } else if (comparable.length) {
     resultText = `같은 학생을 같은 기준으로 비교한 지표 ${comparable.length}개의 변화(사후 − 사전)를 표로 정리했다.`;
   }
-  const pending = measured.filter(item => !item.stats.comparable).map(item => tidy(item.metric.label));
+  const overClass = measured.filter(item => item.stats.overClass).map(item => tidy(item.metric.label));
+  if (overClass.length) resultText += `${resultText ? ' ' : ''}유효 인원 확인 필요: ${overClass.join(', ')} 지표의 유효 인원이 연구 대상 인원(${tidy(classSize)}명)보다 많다.`;
+  const pending = measured.filter(item => !item.stats.comparable && !item.stats.overClass).map(item => tidy(item.metric.label));
   if (pending.length) resultText += `${resultText ? ' ' : ''}비교 조건 확인 필요: ${pending.join(', ')} 지표는 동일한 학생과 측정 기준인지 확인하고 사전·사후 유효 인원을 입력한다. 변화에 관한 해석은 보류한다.`;
   if (comparable.length) resultText += ' 연구 효과 해석에는 실제 기록과 검증 방법의 검토가 필요하다.';
   const missingRules = measured.filter(item => tidy(item.metric.missing)).map(item => `${tidy(item.metric.label)} — ${tidy(item.metric.missing)}`);
@@ -260,7 +305,7 @@ export const localDraftProvider: DraftProvider = {
     const report = [
       row('overview', '연구 배경과 목적', [design[1], design[2], `연구 질문: ${question}`]),
       row('method', '연구 설계와 방법', [reportContext, '계획 단계에서 정한 과제와 실제로 운영한 내용을 연결한다. 같은 측정 기준을 적용했는지 확인하고 변경한 활동은 운영 기록에 남긴다.']),
-      ...reportEvidence(evidence, profileId, plannedLessons(plan)),
+      ...reportEvidence(evidence, profileId, plannedLessons(plan), inputs.count),
       row('appendix', '참고 자료와 부록', ['실제 사용한 문헌과 자료에 저자, 자료명, 발행일과 접근 정보를 입력한다. 익명화한 수업 자료와 검사 도구의 위치를 덧붙인다.'], undefined, true),
     ];
     const documents = getProfile(profileId).documents;
@@ -295,7 +340,7 @@ export function carryEdits(next: Section[], current: Section[]) {
 }
 
 export function updateReport(draft: Draft, evidence: Evidence, profileId: ProfileId = profile.id): Draft {
-  const updates = reportEvidence(evidence, profileId, plannedLessons(draft.plan));
+  const updates = reportEvidence(evidence, profileId, plannedLessons(draft.plan), draft.inputs.count);
   const reconciled = carryEdits(updates, draft.report);
   return { ...draft, evidence, report: draft.report.map(section => reconciled.find(next => next.id === section.id) ?? section) };
 }
@@ -345,9 +390,9 @@ export function planWording(draft: Draft) {
   return found;
 }
 
-export function metricsComparable(evidence: Evidence) {
+export function metricsComparable(evidence: Evidence, classSize = '') {
   const labelled = evidence.metrics.filter(metric => tidy(metric.label));
-  return labelled.length > 0 && labelled.every(metric => summarizeMetric(metric).comparable);
+  return labelled.length > 0 && labelled.every(metric => summarizeMetric(metric, classSize).comparable);
 }
 
 export function commonReviewStatuses(draft: Draft) {
@@ -356,7 +401,7 @@ export function commonReviewStatuses(draft: Draft) {
   if (lessons.length && lessons.every(lessonComplete)) practice = '기록 입력됨';
   return {
     practice,
-    method: metricsComparable(draft.evidence) ? '비교 조건 입력됨' : '보완 필요',
+    method: metricsComparable(draft.evidence, draft.inputs.count) ? '비교 조건 입력됨' : '보완 필요',
     originality: '직접 확인',
     sources: '직접 확인',
   };
@@ -401,6 +446,8 @@ export function changedSections(from: Draft, to: Draft) {
       if (!before || JSON.stringify([before.paragraphs, before.table]) !== JSON.stringify([section.paragraphs, section.table])) changed.push({ kind, id: section.id, title: section.title });
     });
   }
+  // Only the teacher's summary text is stored; the automatic text follows the report sections above.
+  if (JSON.stringify(from.summary ?? []) !== JSON.stringify(to.summary ?? [])) changed.push({ kind: 'report', id: 'summary', title: '요약서' });
   return changed;
 }
 
@@ -427,10 +474,10 @@ export function criteriaForSection<T extends CriterionLike>(criteria: readonly T
 
 export const reviewDone = (status: string) => status === '기록 입력됨' || status === '비교 조건 입력됨';
 
-export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, identityFindings = 0, planPhrasesFound = 0) {
+export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, identityFindings = 0, planPhrasesFound = 0, summaryIssue = false, dateIssues = 0) {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   // The identity check stays manual unless the automatic scan found something to fix.
-  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : [])];
+  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : []), ...(summaryIssue ? ['보완 필요'] : []), ...(dateIssues ? ['보완 필요'] : [])];
   return {
     attention: list.filter(status => status === '보완 필요').length,
     manual: list.filter(status => status === '직접 확인').length,
@@ -496,8 +543,9 @@ export function estimatePages(sections: readonly Section[]) {
 export function sectionDiffs(from: Draft, to: Draft) {
   const text = (section?: Section) => section ? [...section.paragraphs.filter(item => item.trim()), ...(section.table ? [`[표] ${section.table.title} · ${section.table.rows.length}행`, ...section.table.rows.map(cells => cells.join(' | '))] : [])] : [];
   return changedSections(from, to).map(change => {
-    const before = text(from[change.kind].find(item => item.id === change.id));
-    const after = text(to[change.kind].find(item => item.id === change.id));
+    const summaryText = (draft: Draft) => (draft.summary ?? []).map((item, index) => item === null ? `${index + 1}. (자동 문안)` : `${index + 1}. ${item}`);
+    const before = change.id === 'summary' ? summaryText(from) : text(from[change.kind].find(item => item.id === change.id));
+    const after = change.id === 'summary' ? summaryText(to) : text(to[change.kind].find(item => item.id === change.id));
     return { ...change, before: before.map(line => ({ line, changed: !after.includes(line) })), after: after.map(line => ({ line, changed: !before.includes(line) })) };
   });
 }
@@ -515,4 +563,75 @@ export function projectName(project: Pick<Project, 'name' | 'inputs'>) {
   if (tidy(project.name)) return tidy(project.name);
   if (tidy(project.inputs.title)) return tidy(project.inputs.title);
   return tidy(project.inputs.subject) ? `${project.inputs.grade ? `${project.inputs.grade}학년 ` : ''}${tidy(project.inputs.subject)} 연구` : '새 프로젝트';
+}
+
+const materialsSummary = ['제작목적', '적용대상 및 교과', '자료의 구성내용', '자료의 사용방법 및 교육적 효과'] as const;
+const digitalSummary = ['연구 배경 및 목적', '연구 방법', '연구 내용', '연구 결과', '결론 및 일반화'] as const;
+const kftaSummary = ['연구의 필요성 및 목적', '연구 대상 및 기간', '실행 내용', '검증 방법 및 결과', '결론 및 제언'] as const;
+
+/** Summary headings for contests whose report carries a summary page, otherwise null. */
+export function summaryHeadings(profileId: ProfileId): readonly string[] | null {
+  const contest = getProfile(profileId);
+  if (!contest.documents?.summaryLabel) return null;
+  return contest.documents.summaryHeadings ?? (profileId === 'materials-national-57-2026' ? materialsSummary : contest.layout === 'digital' ? digitalSummary : kftaSummary);
+}
+
+export const summaryItemChars = 175;
+
+/** Shortens text to whole sentences that fit; a single long sentence is cut with an ellipsis. */
+export function clipSentences(text: string, limit = summaryItemChars) {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= limit) return clean;
+  const sentences = clean.split(/(?<=[.!?])\s+/);
+  let kept = '';
+  for (const sentence of sentences) {
+    const next = kept ? `${kept} ${sentence}` : sentence;
+    if (next.length > limit) break;
+    kept = next;
+  }
+  return kept || `${clean.slice(0, limit - 3)}…`;
+}
+
+/** Automatic summary text drawn from the report, one item per heading. */
+export function autoSummary(draft: Draft, profileId: ProfileId) {
+  const headings = summaryHeadings(profileId) ?? [];
+  const bodyStart = draft.report[0].paragraphs[1] ?? draft.inputs.goal;
+  const reportedResult = draft.report[3].paragraphs[0];
+  const values = profileId === 'materials-national-57-2026'
+    ? [bodyStart, draft.report[1].paragraphs[0], '주자료·보조자료별 자료명과 수량 입력 필요', `${draft.report[2].paragraphs[0]} ${reportedResult}`]
+    : [bodyStart, draft.report[1].paragraphs[0], draft.report[2].paragraphs[0], reportedResult, draft.report[4].paragraphs[0]];
+  return headings.map((_, index) => clipSentences(values[index] ?? '') || '연구 내용 입력 필요');
+}
+
+/** The summary as it will be exported: the teacher's text where written, the automatic text elsewhere. */
+export function summaryItems(draft: Draft, profileId: ProfileId) {
+  const headings = summaryHeadings(profileId);
+  if (!headings) return null;
+  const auto = autoSummary(draft, profileId);
+  return headings.map((heading, index) => {
+    const written = draft.summary?.[index];
+    return { heading, text: typeof written === 'string' ? written : auto[index], edited: typeof written === 'string' };
+  });
+}
+
+/** Page estimate and open items of the summary against the contest's summary limit. */
+export function summaryCheck(draft: Draft, profileId: ProfileId) {
+  const items = summaryItems(draft, profileId);
+  if (!items) return null;
+  const limit = getProfile(profileId).summaryLimit;
+  const estimate = estimatePages([{ id: 'summary', title: '요약서', paragraphs: [researchTitle(draft.inputs)] }, ...items.map((item, index) => ({ id: `s${index}`, title: item.heading, paragraphs: item.text.split('\n') }))]);
+  const pending = items.filter(item => !item.text.trim() || /입력 필요|확정 필요/.test(item.text)).map(item => item.heading);
+  return { items, limit, estimate, pending, over: Boolean(limit && estimate > limit.pages) };
+}
+
+/** One line for a contest card: the furthest progress among its projects and how many there are. */
+export function contestProgress(list: readonly { project: Project }[]) {
+  const states = list.map(item => projectProgress(item.project)).filter(Boolean);
+  const best = states.includes('초안 있음') ? '초안 있음' : states[0] ?? '';
+  return best && states.length > 1 ? `${best} · 프로젝트 ${states.length}개` : best;
+}
+
+export function projectProgress(project: Project) {
+  if (project.draft) return '초안 있음';
+  return Object.values(project.inputs).some(value => value.trim()) || evidenceEntered(project.evidence) ? '작성 중' : '';
 }

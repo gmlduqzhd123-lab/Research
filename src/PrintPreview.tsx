@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { documentLabels, type ContestProfile } from './competition';
 import { researchTitle, type Draft, type Kind } from './research';
+import { documentOutline } from './documentOutline';
+import type { ProfileId } from './competition';
 
 /** On-screen A4 preview of one document. Printing it (or saving as PDF) uses the browser's print dialog. */
 export function PrintPreview({ profile, draft, kind, stale, onClose }: {
@@ -15,7 +17,8 @@ export function PrintPreview({ profile, draft, kind, stale, onClose }: {
   const heading = useRef<HTMLHeadingElement>(null);
   const label = documentLabels(profile)[kind];
   const title = researchTitle(draft.inputs);
-  const meta = `${profile.edition} / 초등 ${draft.inputs.grade}학년 / ${draft.inputs.subject.trim()} / ${draft.inputs.count ? `${draft.inputs.count}명` : '인원 미정'}`;
+  // The same paragraphs in the same order as the HWPX file, including the summary and contents pages.
+  const { blocks } = documentOutline(draft, kind, profile.id as ProfileId);
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -47,21 +50,17 @@ export function PrintPreview({ profile, draft, kind, stale, onClose }: {
       </div>
     </div>
     <article className="paper" aria-label={`${label} 본문`}>
-      <header className="paper-header">
-        <p className="paper-kind">{profile.title} {label}</p>
-        <h1>{title}</h1>
-        <p className="paper-meta">{meta}</p>
-        <p className="paper-notice">{profile.submissionStatus}</p>
-      </header>
-      {draft[kind].map((section, index) => <section key={section.id} className="paper-section">
-        <h2>{index + 1}. {section.title}</h2>
-        {section.paragraphs.filter(text => text.trim()).map((text, i) => <p key={i}>{text}</p>)}
-        {section.table && <table>
-          <caption>{section.table.title}</caption>
-          <thead><tr>{section.table.headers.map(cell => <th key={cell} scope="col">{cell}</th>)}</tr></thead>
-          <tbody>{section.table.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody>
-        </table>}
-      </section>)}
+      {blocks.map((block, index) => {
+        if (block.type === 'table') return <table key={index}>
+          <caption>{block.table.title}</caption>
+          <thead><tr>{block.table.headers.map(cell => <th key={cell} scope="col">{cell}</th>)}</tr></thead>
+          <tbody>{block.table.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody>
+        </table>;
+        if (!block.text.trim()) return null;
+        const className = [`paper-${block.marker.slice(7).toLowerCase().replace('_', '-')}`, block.pageBreak ? 'page-break' : ''].filter(Boolean).join(' ');
+        const Tag = block.marker === 'STUDIO_TITLE' && index === 1 ? 'h1' : block.marker === 'STUDIO_HEADING' || block.marker === 'STUDIO_TOC_HEADER' ? 'h2' : block.marker === 'STUDIO_SUBHEAD' ? 'h3' : 'p';
+        return <Tag key={index} className={className}>{block.text}</Tag>;
+      })}
     </article>
   </div>, document.body);
 }

@@ -52,8 +52,30 @@ export async function readHwpx(page: Page, bytes: Buffer) {
     const parsed = await page.evaluate(source => new DOMParser().parseFromString(source, 'application/xml').getElementsByTagName('parsererror').length, text);
     expect(parsed, name).toBe(0);
   }
-  return {
-    section: await zip.file('Contents/section0.xml')!.async('string'),
-    preview: await zip.file('Preview/PrvText.txt')!.async('string'),
-  };
+  const section = await zip.file('Contents/section0.xml')!.async('string');
+  // Paragraphs of the document body in order: page breaks and tables are marked so layout changes show too.
+  const body = await page.evaluate(source => {
+    const root = new DOMParser().parseFromString(source, 'application/xml').documentElement;
+    const texts = (node: Element) => [...node.getElementsByTagNameNS('*', 't')].map(item => item.textContent ?? '');
+    return [...root.children].filter(node => node.localName === 'p').map(node => {
+      const table = node.getElementsByTagNameNS('*', 'tbl')[0];
+      const rows = table ? [...table.children].filter(child => child.localName === 'tr').map(row => texts(row).join(' | ')) : [];
+      const own = table ? '' : texts(node).join('');
+      return `${node.getAttribute('pageBreak') === '1' ? '[쪽 나눔] ' : ''}${table ? `[표]\n${rows.join('\n')}` : own}`;
+    }).join('\n');
+  }, section);
+  return { section, body, preview: await zip.file('Preview/PrvText.txt')!.async('string') };
+}
+
+/** Every stored project as JSON, to wait until a change has reached IndexedDB rather than trusting the save label. */
+export function storedProjects(page: Page) {
+  return page.evaluate(() => new Promise<string>((resolve, reject) => {
+    const open = indexedDB.open('elementary-research-studio-v1');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const request = open.result.transaction('project', 'readonly').objectStore('project').getAll();
+      request.onsuccess = () => { open.result.close(); resolve(JSON.stringify(request.result)); };
+      request.onerror = () => reject(request.error);
+    };
+  }));
 }

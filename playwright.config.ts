@@ -4,6 +4,8 @@ const port = 4173;
 
 export default defineConfig({
   testDir: 'e2e',
+  // Text snapshots of exported documents are the same on every platform.
+  snapshotPathTemplate: '{testDir}/__snapshots__/{arg}{ext}',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['github'], ['list']] : 'list',

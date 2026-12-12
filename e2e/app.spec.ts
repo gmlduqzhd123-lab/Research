@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { download, goToStep, makeExampleDraft, readHwpx, recordEvidence, startContest } from './helpers';
+import { download, goToStep, makeExampleDraft, readHwpx, recordEvidence, startContest, storedProjects } from './helpers';
 
 const contests = [
-  { title: '수업혁신사례연구대회', plan: '연구계획서', report: '연구보고서', practice: '실제 수업 운영' },
-  { title: '디지털교육연구대회', plan: '연구계획서', report: '연구보고서', practice: '연구 내용' },
-  { title: '전국교육자료전', plan: '교육자료 제작계획서', report: '교육자료설명서', practice: '자료의 사용 방법' },
-  { title: '인성교육실천사례연구발표대회', plan: '인성교육 연구계획서', report: '인성교육 연구보고서', practice: '인성교육 실천 과정' },
-  { title: '전국현장교육연구대회', plan: '현장교육 연구계획서', report: '현장교육연구보고서', practice: '문제 해결과 수업 실천' },
+  { id: 'jeonnam', title: '수업혁신사례연구대회', plan: '연구계획서', report: '연구보고서', practice: '실제 수업 운영' },
+  { id: 'digital', title: '디지털교육연구대회', plan: '연구계획서', report: '연구보고서', practice: '연구 내용' },
+  { id: 'materials', title: '전국교육자료전', plan: '교육자료 제작계획서', report: '교육자료설명서', practice: '자료의 사용 방법' },
+  { id: 'character', title: '인성교육실천사례연구발표대회', plan: '인성교육 연구계획서', report: '인성교육 연구보고서', practice: '인성교육 실천 과정' },
+  { id: 'field', title: '전국현장교육연구대회', plan: '현장교육 연구계획서', report: '현장교육연구보고서', practice: '문제 해결과 수업 실천' },
 ];
 
 for (const contest of contests) {
@@ -26,6 +26,11 @@ for (const contest of contests) {
     expect(report.preview).toContain(contest.practice);
     expect(report.preview).toContain('가상 근거 비교 활동');
     expect(report.section).toContain('가상 설명 점수');
+    // The full text of each document, in order, so any change to the exported content shows up in review.
+    expect(plan.preview).toMatchSnapshot(`${contest.id}-plan.txt`);
+    expect(report.preview).toMatchSnapshot(`${contest.id}-report.txt`);
+    expect(plan.body).toMatchSnapshot(`${contest.id}-plan-body.txt`);
+    expect(report.body).toMatchSnapshot(`${contest.id}-report-body.txt`);
     expect(errors).toEqual([]);
   });
 }
@@ -172,7 +177,11 @@ test('문서를 미리 보고 인쇄 화면에는 본문만 남긴다', async ({
   const preview = page.getByRole('dialog', { name: /보고서 미리보기/ });
   await expect(preview).toBeVisible();
   await expect(preview.locator('.paper h1')).not.toBeEmpty();
-  await expect(preview.locator('.paper-section h2').first()).toHaveText(/^1\. /);
+  // Same make-up as the HWPX report: summary page, contents and review criteria, then the body.
+  await expect(preview.locator('.paper-heading').first()).toHaveText('연구보고서 요약서');
+  await expect(preview.locator('.paper-toc-header').first()).toHaveText('차례');
+  await expect(preview.locator('.paper-heading', { hasText: /^1\. / })).toHaveCount(1);
+  expect(await preview.locator('.page-break').count()).toBeGreaterThanOrEqual(3);
   await expect(page).toHaveTitle(/보고서$/);
   await page.emulateMedia({ media: 'print' });
   await expect(page.locator('.top-bar')).toBeHidden();
@@ -229,7 +238,8 @@ test('주의 항목은 식별 정보 아님으로 표시하고, 보고서의 계
   await identity.getByRole('button', { name: '‘광주’ 식별 정보 아님으로 표시' }).click();
   await expect(identity.locator('.finding-list li')).toHaveCount(0);
   await expect(identity).toContainText('식별 정보 아님’으로 표시한 표현 1건');
-  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+  // The save label may still show the previous save, so wait for the mark itself to be stored.
+  await expect.poll(() => storedProjects(page)).toContain('지역명|광주');
   await page.reload();
   await goToStep(page, /점검·출력/);
   await expect(page.locator('#identity-check .finding-list li')).toHaveCount(0);
@@ -263,7 +273,7 @@ test('한 대회에서 프로젝트를 여러 개 만들고, 이름을 바꾸고
   await expect(page.getByLabel('교과·영역')).toHaveValue('');
   await page.getByLabel('교과·영역').fill('사회');
   await expect(page.locator('.contest-project')).toContainText('2개 중 하나');
-  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+  await expect.poll(() => storedProjects(page)).toContain('"subject":"사회"');
 
   await page.reload();
   await expect(page.getByLabel('교과·영역')).toHaveValue('사회');
@@ -290,4 +300,93 @@ test('한 대회에서 프로젝트를 여러 개 만들고, 이름을 바꾸고
 
   await page.getByRole('button', { name: '대회 변경' }).click();
   await expect(page.locator('.contest-card', { hasText: '전국교육자료전' })).toContainText('프로젝트 2개');
+});
+
+test('요약서를 앱에서 고치면 한글 파일과 미리보기에 그대로 들어가고, 초안을 다시 만들어도 남는다', async ({ page }) => {
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await page.getByRole('button', { name: '요약서', exact: true }).click();
+  await expect(page.locator('#editor-section')).toHaveText('연구보고서 요약서');
+  await expect(page.locator('.summary-meta').first()).toContainText('양식 3 요약서 A4 단면 1쪽, 도표 금지');
+  await expect(page.locator('.summary-item')).toHaveCount(5);
+  await page.locator('#summary-2').fill('네 차시 동안 근거 찾기와 질문 응답을 번갈아 운영했다.');
+  await expect(page.locator('.summary-item').nth(2)).toContainText('직접 편집');
+
+  await goToStep(page, /연구 정보/);
+  await page.getByRole('button', { name: /초안 (다시 )?만들기/ }).click();
+  await page.getByRole('button', { name: '요약서', exact: true }).click();
+  await expect(page.locator('#summary-2')).toHaveValue('네 차시 동안 근거 찾기와 질문 응답을 번갈아 운영했다.');
+
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#summary-check')).toContainText('요약서 확인');
+  const report = await readHwpx(page, await download(page, () => page.getByRole('button', { name: '현장교육연구보고서 다운로드' }).click()));
+  expect(report.preview).toContain('3. 실행 내용\r\n네 차시 동안 근거 찾기와 질문 응답을 번갈아 운영했다.');
+  await page.locator('.preview-row button').last().click();
+  await expect(page.locator('.paper')).toContainText('네 차시 동안 근거 찾기와 질문 응답을 번갈아 운영했다.');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#summary-check').getByRole('button', { name: '요약서 열기' }).click();
+  await page.locator('.summary-item').nth(2).getByRole('button', { name: '자동 문안으로 되돌리기' }).click();
+  await expect(page.locator('#summary-2')).toHaveValue(/등록한 실행 기록|실제 실행 내용 입력 필요/);
+});
+
+test('모든 대회의 프로젝트를 한 파일로 백업해 다른 브라우저에서 한 번에 되살린다', async ({ page, browser }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await page.locator('#document-content').fill('디지털 대회 교사 문장');
+  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+  await page.getByRole('button', { name: '대회 변경' }).click();
+  await page.locator('.contest-card', { hasText: '전국현장교육연구대회' }).click();
+  await expect(page.locator('.contest-name strong')).toHaveText('전국현장교육연구대회');
+  await page.getByRole('button', { name: '예시 불러오기' }).click();
+  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  const file = await download(page, () => page.getByRole('button', { name: '모든 대회 한 파일로 백업' }).click());
+  const backup = JSON.parse(file.toString('utf8'));
+  expect(backup.kind).toBe('research-studio-all-projects');
+  expect(backup.projects.map((item: { profileId: string }) => item.profileId).sort()).toEqual(['digital-national-20-2026', 'field-national-70-2026']);
+  await expect(page.getByText('대회 2개의 프로젝트 2개를 한 파일로 내려받았습니다.', { exact: false })).toBeVisible();
+
+  // Another browser with nothing saved takes every project at once.
+  const other = await browser.newPage();
+  await startContest(other, '전국현장교육연구대회');
+  await other.getByRole('button', { name: /^프로젝트/ }).click();
+  await other.locator('input[type=file]').setInputFiles({ name: 'all.json', mimeType: 'application/json', buffer: file });
+  await other.locator('dialog').getByRole('button', { name: '불러오기' }).click();
+  await expect(other.getByText('전체 백업에서 프로젝트 2개를 추가했습니다.', { exact: false })).toBeVisible();
+  await expect(other.getByLabel('교과·영역')).not.toHaveValue('');
+  await other.getByRole('button', { name: '대회 변경' }).click();
+  await expect(other.locator('.contest-card', { hasText: '디지털교육연구대회' })).toContainText('초안 있음');
+  await other.locator('.contest-card', { hasText: '디지털교육연구대회' }).click();
+  await expect(other.locator('#document-content')).toHaveValue('디지털 대회 교사 문장');
+
+  // Loading the same file again adds nothing.
+  await other.getByRole('button', { name: /^프로젝트/ }).click();
+  await other.locator('input[type=file]').setInputFiles({ name: 'all.json', mimeType: 'application/json', buffer: file });
+  await expect(other.getByText('전체 백업에서 새로 추가할 프로젝트가 없습니다.', { exact: false })).toBeVisible();
+  await other.close();
+});
+
+test('학급 인원보다 많은 유효 인원과 어긋난 수업 날짜를 바로 알려 준다', async ({ page }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await recordEvidence(page);
+  await page.getByLabel('사전 유효 인원').first().fill('52');
+  await page.getByLabel('사후 유효 인원').first().fill('52');
+  await expect(page.locator('#metric-0-over')).toContainText('연구 기본 정보의 인원(24명)보다 많습니다');
+
+  await page.getByRole('button', { name: '+ 기록 추가' }).click();
+  await page.locator('#lesson-1-planned').selectOption({ index: 1 });
+  await page.locator('#lesson-1-date').fill('2099-03-02');
+  await page.locator('#lesson-1-activity').fill('가상 활동');
+  await expect(page.locator('#lesson-1-issues')).toContainText('실행일이 오늘 이후입니다');
+  await page.locator('#apply-evidence').click();
+  await expect(page.locator('#evidence-confirmation')).toBeVisible();
+
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#date-check')).toContainText('보완 필요');
+  await expect(page.locator('#date-check')).toContainText('기록 2');
+  await page.locator('.preview-row button').last().click();
+  await expect(page.locator('.paper')).toContainText('유효 인원 확인 필요: 가상 설명 점수 지표의 유효 인원이 연구 대상 인원(24명)보다 많다.');
 });
