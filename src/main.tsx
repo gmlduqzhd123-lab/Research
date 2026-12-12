@@ -7,7 +7,7 @@ import { downloadFile } from './download';
 import { PrintPreview } from './PrintPreview';
 import { carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
-import { defaultSlot, deleteProject, listProjects, newSlot, parseBackup, projectLimit, saveProject, slotBelongsTo, type SavedProject } from './storage';
+import { defaultSlot, deleteProject, isBlankProject, listAllProjects, listProjects, makeFullBackup, newSlot, parseBackup, parseFullBackup, planRestore, projectLimit, putProject, saveProject, slotBelongsTo, type SavedProject } from './storage';
 import './styles.css';
 
 const steps = [
@@ -24,6 +24,8 @@ let updateAvailable = false;
 const activeProjectPreference = (id: ProfileId) => `research-studio-active-project-${id}`;
 // The first project of each contest keeps the backup date key earlier versions used.
 const backupPreference = (id: ProfileId, slot: string) => slot === defaultSlot(id) ? `research-studio-backup-${id}` : `research-studio-backup-${slot}`;
+// A full backup covers every project, so its date also counts for each project's reminder.
+const allBackupPreference = 'research-studio-backup-all';
 const shortSave: Record<string, string> = { '저장 확인 중': '확인 중', '이 브라우저에 저장': '저장 전', '저장 중…': '저장 중', '저장됨': '저장됨', '백업 필요': '백업 필요' };
 
 function readPreference(key: string) {
@@ -104,7 +106,11 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   const [savedProjects, setSavedProjects] = useState<SavedState>({});
   const { ask, dialog } = useConfirm();
   const [undo, setUndo] = useState<{ kind: Kind; section: Section } | null>(null);
-  const [lastBackup, setLastBackup] = useState(() => readPreference(backupPreference(profileId, slot)));
+  const [projectBackup, setLastBackup] = useState(() => readPreference(backupPreference(profileId, slot)));
+  const [allBackup, setAllBackup] = useState(() => readPreference(allBackupPreference));
+  const lastBackup = [projectBackup, allBackup].filter((value): value is string => Boolean(value) && !Number.isNaN(Date.parse(value!)))
+    .sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
+  const [listVersion, setListVersion] = useState(0);
   const [projectList, setProjectList] = useState<SavedProject[]>([]);
   const [reminderClosed, setReminderClosed] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -134,7 +140,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       .catch(() => [item.id, ''] as const)))
       .then(entries => { if (active) setSavedProjects(Object.fromEntries(entries)); });
     return () => { active = false; };
-  }, [pickerOpen]);
+  }, [pickerOpen, listVersion]);
 
   useEffect(() => {
     // The list is read when the page opens and each time the project menu opens.
@@ -448,13 +454,61 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     } finally { setBusy(null); }
   }
 
+  async function downloadAllBackup() {
+    setProjectMenu(false);
+    try {
+      await store.flush();
+      const saved = await listAllProjects();
+      // The open project may hold edits the store has not written yet.
+      const entries = saved.some(item => item.slot === slot) ? saved.map(item => item.slot === slot ? project : item.project) : [...saved.map(item => item.project), project];
+      const projects = entries.filter(item => !isBlankProject(item));
+      if (!projects.length) { setNotice('아직 백업할 작업이 없습니다.'); return; }
+      const now = new Date().toISOString();
+      downloadFile(new Blob([makeFullBackup(projects, now)], { type: 'application/json;charset=utf-8' }), `연구대회 작업실 전체 백업 ${now.slice(0, 10)}.json`);
+      writePreference(allBackupPreference, now);
+      setAllBackup(now);
+      const contests = new Set(projects.map(item => item.profileId)).size;
+      setNotice(`대회 ${contests}개의 프로젝트 ${projects.length}개를 한 파일로 내려받았습니다. 다른 기기에서는 프로젝트 메뉴의 ‘백업 불러오기’로 한 번에 옮길 수 있습니다.`);
+    } catch {
+      setNotice('전체 백업을 만들지 못했습니다. 프로젝트마다 ‘백업 다운로드’로 내려받아 주세요.');
+    }
+  }
+
+  async function restoreAll(incoming: Project[]) {
+    await store.flush();
+    const saved = (await listAllProjects()).filter(item => item.slot !== slot);
+    const plan = planRestore([...saved, { slot, project }], incoming, newId);
+    const skipped = [plan.duplicates ? `이미 있거나 빈 프로젝트 ${plan.duplicates}개는 건너뛰었습니다.` : '', plan.overLimit ? `대회마다 최대 ${projectLimit}개를 넘는 ${plan.overLimit}개는 추가하지 않았습니다.` : ''].filter(Boolean).join(' ');
+    if (!plan.writes.length) { setNotice(`전체 백업에서 새로 추가할 프로젝트가 없습니다. ${skipped}`.trim()); return; }
+    const contests = new Set(plan.writes.map(item => item.project.profileId)).size;
+    if (!await ask({ title: '전체 백업을 불러올까요?', message: `대회 ${contests}개의 프로젝트 ${plan.writes.length}개를 이 브라우저에 추가합니다. 이미 작성한 프로젝트는 지우거나 덮어쓰지 않습니다.`, confirmLabel: '불러오기' })) return;
+    const opened = plan.writes.find(item => item.slot === slot);
+    let failed = 0;
+    for (const item of plan.writes) {
+      if (item === opened) continue;
+      await putProject(item.project, item.slot).catch(() => { failed += 1; });
+    }
+    if (opened) {
+      setProject(opened.project);
+      navigate(opened.project.draft ? 'draft' : 'setup');
+    }
+    setProjectList(await listProjects(profileId).catch(() => projectList));
+    setListVersion(value => value + 1);
+    const others = plan.writes.some(item => item.project.profileId !== profileId) ? ' 다른 대회의 프로젝트는 대회를 바꾼 뒤 프로젝트 메뉴에서 열 수 있습니다.' : '';
+    setNotice(`전체 백업에서 프로젝트 ${plan.writes.length - failed}개를 추가했습니다.${failed ? ` ${failed}개는 저장하지 못했습니다.` : ''} ${skipped}${others}`.replace(/\s+/g, ' ').trim());
+  }
+
   async function importBackup(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
     try {
+      if (file.size > 20_000_000) throw new Error('20MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
+      const text = await file.text();
+      const all = parseFullBackup(text);
+      if (all) { setProjectMenu(false); await restoreAll(all); return; }
       if (file.size > 5_000_000) throw new Error('5MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
-      const restored = parseBackup(await file.text());
+      const restored = parseBackup(text);
       if (restored.profileId !== profileId) throw new Error(`대회 선택에서 ${getProfile(restored.profileId).title}을 선택한 뒤 백업을 불러오세요.`);
       setProjectMenu(false);
       if (projectProgress(project) && !await ask({ title: '현재 작업을 백업 파일로 바꿀까요?', message: `${profile.title}에서 작성 중인 내용이 백업 파일의 내용으로 바뀝니다.`, confirmLabel: '불러오기', danger: true })) return;
@@ -494,6 +548,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
               <button type="button" disabled={projects.length >= projectLimit} onClick={duplicateProject}>지금 프로젝트 복제</button>
               <hr />
               <button type="button" onClick={() => { downloadBackup(); setProjectMenu(false); }}>백업 다운로드</button>
+              <button type="button" onClick={downloadAllBackup}>모든 대회 한 파일로 백업</button>
               <button type="button" onClick={() => inputFile.current?.click()}>백업 불러오기</button>
               <button type="button" className="danger-text" onClick={resetProject}>프로젝트 삭제</button>
             </div>}

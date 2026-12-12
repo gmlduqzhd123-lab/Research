@@ -328,3 +328,41 @@ test('요약서를 앱에서 고치면 한글 파일과 미리보기에 그대�
   await page.locator('.summary-item').nth(2).getByRole('button', { name: '자동 문안으로 되돌리기' }).click();
   await expect(page.locator('#summary-2')).toHaveValue(/등록한 실행 기록|실제 실행 내용 입력 필요/);
 });
+
+test('모든 대회의 프로젝트를 한 파일로 백업해 다른 브라우저에서 한 번에 되살린다', async ({ page, browser }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await page.locator('#document-content').fill('디지털 대회 교사 문장');
+  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+  await page.getByRole('button', { name: '대회 변경' }).click();
+  await page.locator('.contest-card', { hasText: '전국현장교육연구대회' }).click();
+  await expect(page.locator('.contest-name strong')).toHaveText('전국현장교육연구대회');
+  await page.getByRole('button', { name: '예시 불러오기' }).click();
+  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  const file = await download(page, () => page.getByRole('button', { name: '모든 대회 한 파일로 백업' }).click());
+  const backup = JSON.parse(file.toString('utf8'));
+  expect(backup.kind).toBe('research-studio-all-projects');
+  expect(backup.projects.map((item: { profileId: string }) => item.profileId).sort()).toEqual(['digital-national-20-2026', 'field-national-70-2026']);
+  await expect(page.getByText('대회 2개의 프로젝트 2개를 한 파일로 내려받았습니다.', { exact: false })).toBeVisible();
+
+  // Another browser with nothing saved takes every project at once.
+  const other = await browser.newPage();
+  await startContest(other, '전국현장교육연구대회');
+  await other.getByRole('button', { name: /^프로젝트/ }).click();
+  await other.locator('input[type=file]').setInputFiles({ name: 'all.json', mimeType: 'application/json', buffer: file });
+  await other.locator('dialog').getByRole('button', { name: '불러오기' }).click();
+  await expect(other.getByText('전체 백업에서 프로젝트 2개를 추가했습니다.', { exact: false })).toBeVisible();
+  await expect(other.getByLabel('교과·영역')).not.toHaveValue('');
+  await other.getByRole('button', { name: '대회 변경' }).click();
+  await expect(other.locator('.contest-card', { hasText: '디지털교육연구대회' })).toContainText('초안 있음');
+  await other.locator('.contest-card', { hasText: '디지털교육연구대회' }).click();
+  await expect(other.locator('#document-content')).toHaveValue('디지털 대회 교사 문장');
+
+  // Loading the same file again adds nothing.
+  await other.getByRole('button', { name: /^프로젝트/ }).click();
+  await other.locator('input[type=file]').setInputFiles({ name: 'all.json', mimeType: 'application/json', buffer: file });
+  await expect(other.getByText('전체 백업에서 새로 추가할 프로젝트가 없습니다.', { exact: false })).toBeVisible();
+  await other.close();
+});

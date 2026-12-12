@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blankEvidence, blankLesson, blankMetric, changedSections, clipSentences, summaryCheck, summaryItems, contestExamples, estimatePages, pageEstimate, planWording, plannedStatus, sectionDiffs, plannedLessons, revisionChanged, replaceDraft, withVersion, blankProject, blankResearch, carryEdits, changedFields, chapterTitles, commonReviewStatuses, criteriaForSection, evidenceEntered, reviewSummary, sectionLinks, exampleResearch, exportBlocker, localDraftProvider, reportEvidence, summarizeMetric, updateReport, validateResearch } from '../src/research';
-import type { Project } from '../src/research';
-import { parseBackup } from '../src/storage';
+import { newProject, type Project } from '../src/research';
+import type { ProfileId } from '../src/competition';
+import { makeFullBackup, parseBackup, parseFullBackup, planRestore, projectLimit } from '../src/storage';
 import { documentLabels, getProfile, profiles } from '../src/competition';
 
 test('requires the base research fields and permits an undecided participant count', () => {
@@ -286,4 +287,34 @@ test('builds the summary from whole sentences and keeps the teacher’s items', 
   const restored = parseBackup(JSON.stringify({ ...blankProject, profileId: id, inputs: contestExamples[id], draft: edited }));
   assert.deepEqual(restored.draft!.summary, [null, '직접 쓴 대상과 기간']);
   assert.throws(() => parseBackup(JSON.stringify({ ...blankProject, profileId: id, inputs: contestExamples[id], draft: { ...draft, summary: [3] } })), /문서 구조/);
+});
+
+test('a full backup restores every contest without overwriting written work or adding copies', () => {
+  const written = (id: ProfileId, title: string): Project => ({ ...newProject(id), inputs: { ...exampleResearch, title } });
+  const J = 'elementary-jeonnam-2026-draft-v1' as ProfileId, D = 'digital-national-20-2026' as ProfileId;
+  const jeonnam = written(J, '전남 연구');
+  const digital = written(D, '디지털 연구');
+  const text = makeFullBackup([jeonnam, digital, written(D, '디지털 둘째')], '2026-12-01T00:00:00.000Z');
+  const restored = parseFullBackup(text)!;
+  assert.equal(restored.length, 3);
+  assert.equal(parseFullBackup(JSON.stringify(jeonnam)), null, 'a single project backup is not a full backup');
+
+  let n = 0;
+  const id = () => `r${++n}`;
+  // An empty browser: each contest's first project takes the first slot.
+  const fresh = planRestore([], restored, id);
+  assert.deepEqual(fresh.writes.map(item => item.slot), ['current', D, `${D}#r1`]);
+  // A blank first slot may be replaced, written work never is, and the same project is not added twice.
+  const existing = [
+    { slot: 'current', project: newProject(J) },
+    { slot: D, project: written(D, '이미 쓰던 연구') },
+    { slot: `${D}#old`, project: digital },
+  ];
+  const again = planRestore(existing, restored, id);
+  assert.deepEqual(again.writes.map(item => [item.slot, item.project.inputs.title]), [['current', '전남 연구'], [`${D}#r2`, '디지털 둘째']]);
+  assert.equal(again.duplicates, 1);
+  // A contest at the project limit takes no more.
+  const full = Array.from({ length: projectLimit }, (_, i) => ({ slot: i ? `${D}#f${i}` : D, project: written(D, `기존 ${i}`) }));
+  assert.equal(planRestore(full, restored, id).overLimit, 2);
+  assert.throws(() => parseFullBackup(JSON.stringify({ kind: 'research-studio-all-projects', version: 1, projects: [{ version: 9 }] })));
 });
