@@ -2,11 +2,11 @@ import { expect, test } from '@playwright/test';
 import { download, goToStep, makeExampleDraft, readHwpx, recordEvidence, startContest } from './helpers';
 
 const contests = [
-  { title: '수업혁신사례연구대회', plan: '연구계획서', report: '연구보고서', practice: '실제 수업 운영' },
-  { title: '디지털교육연구대회', plan: '연구계획서', report: '연구보고서', practice: '연구 내용' },
-  { title: '전국교육자료전', plan: '교육자료 제작계획서', report: '교육자료설명서', practice: '자료의 사용 방법' },
-  { title: '인성교육실천사례연구발표대회', plan: '인성교육 연구계획서', report: '인성교육 연구보고서', practice: '인성교육 실천 과정' },
-  { title: '전국현장교육연구대회', plan: '현장교육 연구계획서', report: '현장교육연구보고서', practice: '문제 해결과 수업 실천' },
+  { id: 'jeonnam', title: '수업혁신사례연구대회', plan: '연구계획서', report: '연구보고서', practice: '실제 수업 운영' },
+  { id: 'digital', title: '디지털교육연구대회', plan: '연구계획서', report: '연구보고서', practice: '연구 내용' },
+  { id: 'materials', title: '전국교육자료전', plan: '교육자료 제작계획서', report: '교육자료설명서', practice: '자료의 사용 방법' },
+  { id: 'character', title: '인성교육실천사례연구발표대회', plan: '인성교육 연구계획서', report: '인성교육 연구보고서', practice: '인성교육 실천 과정' },
+  { id: 'field', title: '전국현장교육연구대회', plan: '현장교육 연구계획서', report: '현장교육연구보고서', practice: '문제 해결과 수업 실천' },
 ];
 
 for (const contest of contests) {
@@ -26,6 +26,9 @@ for (const contest of contests) {
     expect(report.preview).toContain(contest.practice);
     expect(report.preview).toContain('가상 근거 비교 활동');
     expect(report.section).toContain('가상 설명 점수');
+    // The full text of each document, in order, so any change to the exported content shows up in review.
+    expect(plan.preview).toMatchSnapshot(`${contest.id}-plan.txt`);
+    expect(report.preview).toMatchSnapshot(`${contest.id}-report.txt`);
     expect(errors).toEqual([]);
   });
 }
