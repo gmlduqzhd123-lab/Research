@@ -623,3 +623,15 @@ export function summaryCheck(draft: Draft, profileId: ProfileId) {
   const pending = items.filter(item => !item.text.trim() || /입력 필요|확정 필요/.test(item.text)).map(item => item.heading);
   return { items, limit, estimate, pending, over: Boolean(limit && estimate > limit.pages) };
 }
+
+/** One line for a contest card: the furthest progress among its projects and how many there are. */
+export function contestProgress(list: readonly { project: Project }[]) {
+  const states = list.map(item => projectProgress(item.project)).filter(Boolean);
+  const best = states.includes('초안 있음') ? '초안 있음' : states[0] ?? '';
+  return best && states.length > 1 ? `${best} · 프로젝트 ${states.length}개` : best;
+}
+
+export function projectProgress(project: Project) {
+  if (project.draft) return '초안 있음';
+  return Object.values(project.inputs).some(value => value.trim()) || evidenceEntered(project.evidence) ? '작성 중' : '';
+}

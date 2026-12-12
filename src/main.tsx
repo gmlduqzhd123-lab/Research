@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ContestBar, DraftEditor, EvidenceForm, ExportPanel, ResearchForm, SetupGuide, useConfirm, VersionPanel, type SavedState } from './components';
+import { ContestBar, SetupGuide, type SavedState } from './ContestBar';
+import { useConfirm } from './ConfirmDialog';
+import { DraftEditor, VersionPanel } from './DraftEditor';
+import { EvidenceForm } from './EvidenceForm';
+import { ExportPanel } from './ExportPanel';
+import { ResearchForm } from './ResearchForm';
+import { ProjectMenu } from './ProjectMenu';
 import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { PrintPreview } from './PrintPreview';
-import { carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { contestProgress, projectProgress, carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
-import { defaultSlot, deleteProject, isBlankProject, listAllProjects, listProjects, makeFullBackup, newSlot, parseBackup, parseFullBackup, planRestore, projectLimit, putProject, saveProject, slotBelongsTo, type SavedProject } from './storage';
+import { activeProjectPreference, allBackupPreference, backupPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
+import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
+import { defaultSlot, deleteProject, isBlankProject, listAllProjects, listProjects, makeFullBackup, newSlot, parseBackup, parseFullBackup, planRestore, projectLimit, putProject, saveProject, type SavedProject } from './storage';
 import './styles.css';
 
 const steps = [
@@ -18,48 +26,7 @@ const steps = [
 ] as const;
 type Step = typeof steps[number]['id'];
 
-const profilePreference = 'research-studio-active-profile';
-const updateEvent = 'research-studio-update';
-let updateAvailable = false;
-const activeProjectPreference = (id: ProfileId) => `research-studio-active-project-${id}`;
-// The first project of each contest keeps the backup date key earlier versions used.
-const backupPreference = (id: ProfileId, slot: string) => slot === defaultSlot(id) ? `research-studio-backup-${id}` : `research-studio-backup-${slot}`;
-// A full backup covers every project, so its date also counts for each project's reminder.
-const allBackupPreference = 'research-studio-backup-all';
 const shortSave: Record<string, string> = { '저장 확인 중': '확인 중', '이 브라우저에 저장': '저장 전', '저장 중…': '저장 중', '저장됨': '저장됨', '백업 필요': '백업 필요' };
-
-function readPreference(key: string) {
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-
-function writePreference(key: string, value: string) {
-  try { localStorage.setItem(key, value); } catch { /* Keep the value for this visit. */ }
-}
-
-function readSlot(id: ProfileId) {
-  const saved = readPreference(activeProjectPreference(id));
-  return saved && slotBelongsTo(saved, id) ? saved : defaultSlot(id);
-}
-
-function formatBackup(value: string | null) {
-  if (!value) return '없음';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '없음';
-  const time = date.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-  return date.toDateString() === new Date().toDateString() ? `오늘 ${time}` : `${date.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })} ${time}`;
-}
-
-/** One line for a contest card: the furthest progress among its projects and how many there are. */
-function contestProgress(list: readonly { project: Project }[]) {
-  const states = list.map(item => projectProgress(item.project)).filter(Boolean);
-  const best = states.includes('초안 있음') ? '초안 있음' : states[0] ?? '';
-  return best && states.length > 1 ? `${best} · 프로젝트 ${states.length}개` : best;
-}
-
-function projectProgress(project: Project) {
-  if (project.draft) return '초안 있음';
-  return Object.values(project.inputs).some(value => value.trim()) || evidenceEntered(project.evidence) ? '작성 중' : '';
-}
 
 function App() {
   // A visitor without a remembered contest sees the contest cards first.
@@ -102,6 +69,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   const [preview, setPreview] = useState<Kind | null>(null);
   const closePreview = useCallback(() => setPreview(null), []);
   const [projectMenu, setProjectMenu] = useState(false);
+  const closeProjectMenu = useCallback(() => setProjectMenu(false), []);
   const [pickerOpen, setPickerOpen] = useState(initialPicker);
   const [savedProjects, setSavedProjects] = useState<SavedState>({});
   const { ask, dialog } = useConfirm();
@@ -116,7 +84,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [revisionLater, setRevisionLater] = useState(false);
-  const [updateReady, setUpdateReady] = useState(updateAvailable);
+  const [updateReady, setUpdateReady] = useState(isUpdateAvailable);
   useEffect(() => {
     const show = () => setUpdateReady(true);
     window.addEventListener(updateEvent, show);
@@ -149,16 +117,6 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     listProjects(profileId).then(list => { if (active) setProjectList(list); }).catch(() => {});
     return () => { active = false; };
   }, [ready, projectMenu, profileId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!projectMenu) return;
-    const close = (event: KeyboardEvent | MouseEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !(event.target as Element).closest('.menu-container')) setProjectMenu(false);
-    };
-    document.addEventListener('keydown', close);
-    document.addEventListener('mousedown', close);
-    return () => { document.removeEventListener('keydown', close); document.removeEventListener('mousedown', close); };
-  }, [projectMenu]);
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -534,25 +492,9 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
         <div className="top-actions">{saveStatus('header-save')}
           <button className="button light ys-top" type="button" data-ys-install>📲 <span className="ys-wide">앱 </span>설치</button>
           <button className="button light ys-top" type="button" data-qr aria-label="QR 코드로 접속">📱 QR</button>
-          <div className="menu-container"><button className="button light project-menu-button" disabled={!ready} type="button" aria-expanded={projectMenu} aria-controls="project-menu" onClick={() => setProjectMenu(value => !value)}>프로젝트 <span aria-hidden="true">⌄</span></button>
-            {projectMenu && <div className="project-menu" id="project-menu">
-              <p className="menu-meta">{profile.title}<br />마지막 백업: {formatBackup(lastBackup)}<br />저장 공간: {persisted ? '브라우저가 유지함' : '브라우저가 정리할 수 있음'}</p>
-              <label className="menu-name">프로젝트 이름<input value={project.name} maxLength={80} placeholder={projectName({ ...project, name: '' })} onChange={event => setProject(current => ({ ...current, name: event.target.value }))} /></label>
-              <div className="menu-projects" role="group" aria-label={`${profile.title} 프로젝트`}>
-                {projects.map(item => <button type="button" key={item.slot} aria-current={item.slot === slot || undefined} onClick={() => switchProject(item.slot)}>
-                  <span>{projectName(item.project)}{item.slot === slot && <span className="sr-only"> (지금 연 프로젝트)</span>}</span>
-                  <small>{projectProgress(item.project) || '작성 전'}{item.savedAt ? ` · ${formatBackup(item.savedAt)} 저장` : ''}</small>
-                </button>)}
-              </div>
-              <button type="button" disabled={projects.length >= projectLimit} onClick={createProject}>+ 새 프로젝트</button>
-              <button type="button" disabled={projects.length >= projectLimit} onClick={duplicateProject}>지금 프로젝트 복제</button>
-              <hr />
-              <button type="button" onClick={() => { downloadBackup(); setProjectMenu(false); }}>백업 다운로드</button>
-              <button type="button" onClick={downloadAllBackup}>모든 대회 한 파일로 백업</button>
-              <button type="button" onClick={() => inputFile.current?.click()}>백업 불러오기</button>
-              <button type="button" className="danger-text" onClick={resetProject}>프로젝트 삭제</button>
-            </div>}
-          </div>
+          <ProjectMenu open={projectMenu} disabled={!ready} title={profile.title} lastBackup={lastBackup} persisted={persisted} project={project} projects={projects} slot={slot}
+            onToggle={() => setProjectMenu(value => !value)} onClose={closeProjectMenu} onRename={name => setProject(current => ({ ...current, name }))} onSwitch={switchProject}
+            onCreate={createProject} onDuplicate={duplicateProject} onBackup={downloadBackup} onAllBackup={downloadAllBackup} onImport={() => inputFile.current?.click()} onDelete={resetProject} />
           <input type="file" accept="application/json,.json" ref={inputFile} hidden onChange={importBackup} />
         </div>
       </div>
@@ -614,17 +556,4 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
-
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    // A new worker takes control right after a deploy; the open page still runs the old code.
-    let hadController = Boolean(navigator.serviceWorker.controller);
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadController) { updateAvailable = true; window.dispatchEvent(new Event(updateEvent)); }
-      hadController = true;
-    });
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then(registration => {
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') registration.update().catch(() => {}); });
-    }).catch(() => {});
-  });
-}
+registerServiceWorker();
