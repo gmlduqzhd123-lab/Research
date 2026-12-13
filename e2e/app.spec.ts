@@ -414,7 +414,7 @@ test('고친 절의 근거가 바뀌면 재확인을 요청하고, 참여 인원
 
   await goToStep(page, /점검·출력/);
   await expect(page.locator('#recheck-check')).toContainText('보완 필요');
-  await expect(page.locator('#ai-check')).toContainText('직접 확인');
+  await expect(page.locator('#ai-check')).toContainText('조건 확인됨');
   await page.locator('#recheck-check').getByRole('button', { name: '열기' }).click();
   const box = page.locator('#recheck-box');
   await expect(box).toContainText('설명 점수가 크게 올랐다.');
@@ -461,4 +461,66 @@ test('검토 요청 파일을 동료가 열어 의견을 쓰고, 작성자가 �
   await expect(page.locator('#peer-comments')).toContainText('모두 반영');
   await goToStep(page, /점검·출력/);
   await expect(page.locator('#peer-check')).toContainText('모두 확인');
+});
+
+test('수업 모형·실천 과제·검사 도구를 고르면 계획서 일정표와 실행 기록의 계획 차시가 바뀐다', async ({ page }) => {
+  await startContest(page, '디지털교육연구대회');
+  await page.getByRole('button', { name: '예시 불러오기' }).click();
+  await page.getByText('수업 설계: 수업 모형·실천 과제·검사 도구').click();
+  await page.getByLabel('수업 모형').selectOption({ label: '모델링 수업' });
+  await expect(page.locator('.field-note')).toContainText('그림 모형');
+  await page.getByLabel('실천 과제 수').selectOption('3');
+  await page.getByLabel('과제별 차시').selectOption('2');
+  await page.getByLabel('검사 도구').selectOption('checklist');
+  await page.getByRole('button', { name: /초안 만들기/ }).click();
+  await expect(page.locator('#document-content')).toBeVisible();
+
+  const outline = page.locator('nav[aria-label$="목차"]');
+  await outline.getByRole('button', { name: /^4/ }).click();
+  const workspace = page.locator('.draft-workspace');
+  await expect(workspace.locator('table')).toContainText('1-가');
+  await expect(workspace.locator('table')).toContainText('모형 비교와 수정');
+  await expect(page.locator('#document-content')).toHaveValue(/모두 8차시/);
+  await outline.getByRole('button', { name: /^5/ }).click();
+  await expect(workspace.locator('table')).toContainText('관찰 체크리스트(초안)');
+  await page.getByText('작성 도움말').click();
+  await expect(page.locator('.writing-help')).toContainText('대회 요강에 따른 작성 주안점');
+  await expect(page.locator('.writing-help')).toContainText('고쳐 쓰기 예');
+
+  await goToStep(page, /실행·근거/);
+  await page.getByRole('button', { name: '+ 기록 추가' }).click();
+  await expect(page.locator('#lesson-0-planned option')).toContainText(['계획 외 활동', '사전 출발점 확인', '1-가 처음 모형 그리기']);
+});
+
+test('실행 기록까지 채운 예시와 참고문헌으로 보고서의 결과·결론·참고문헌까지 채운다', async ({ page }) => {
+  await startContest(page, '수업혁신사례연구대회');
+  await page.getByRole('button', { name: '실행 기록까지 채운 예시' }).click();
+  await page.getByRole('button', { name: /초안 만들기/ }).click();
+  await expect(page.locator('#document-content')).toBeVisible();
+  await page.getByRole('button', { name: '연구보고서' }).click();
+  const outline = page.locator('nav[aria-label$="목차"]');
+  await expect(outline.locator('button .outline-dot')).toHaveCount(1);
+  await outline.getByRole('button', { name: /^5/ }).click();
+  await expect(page.locator('#document-content')).toHaveValue(/루브릭 상 수준 학생은 사전 6명에서 사후 15명으로/);
+
+  await goToStep(page, /실행·근거/);
+  await expect(page.locator('#metric-0-levelsAfter-2')).toHaveValue('3');
+  await page.locator('#metric-0-levelsAfter-2').fill('4');
+  await expect(page.locator('#metric-0-levels')).toContainText('합이 같은 시점의 유효 인원과 같아야');
+  await page.locator('#metric-0-levelsAfter-2').fill('3');
+  await page.getByRole('button', { name: '+ 문헌 추가' }).click();
+  await page.locator('#reference-0-author').fill('홍가상');
+  await page.locator('#reference-0-year').fill('2024');
+  await page.locator('#reference-0-title').fill('가상 설명 수업 연구');
+  await page.locator('#reference-0-source').fill('가상 학회지 3(2)');
+  await page.locator('#reference-0-note').fill('학생이 설명을 고치며 개념을 정교하게 만든다는 관점');
+  await page.locator('#apply-evidence').click();
+  await expect(page.locator('#evidence-confirmation')).toBeVisible();
+
+  await goToStep(page, /점검·출력/);
+  const report = await readHwpx(page, await download(page, () => page.getByRole('button', { name: /보고서 다운로드/ }).click()));
+  expect(report.preview).toContain('이론적 배경: 학생이 설명을 고치며 개념을 정교하게 만든다는 관점(홍가상, 2024).');
+  expect(report.preview).toContain('홍가상 (2024)');
+  expect(report.preview).toContain('상 6명 · 중 10명 · 하 8명');
+  expect(report.preview).toContain('참여 23명');
 });

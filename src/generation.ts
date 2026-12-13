@@ -31,7 +31,7 @@ export type GenerationBlock = { field: string; match: string; type: string };
  * detail, and any caution the teacher has not marked as not identifying, blocks the request.
  */
 export function generationRequest(project: Project, kind: Kind, sections: string[]): { request: GenerationRequest } | { blocked: GenerationBlock[] } {
-  const inputs = Object.fromEntries(sentInputs.map(key => [key, project.inputs[key].trim()])) as Partial<Research>;
+  const inputs = Object.fromEntries(sentInputs.map(key => [key, (project.inputs[key] ?? '').trim()])) as Partial<Research>;
   const lessons = project.evidence.lessons.map(lesson => ({ planned: lesson.planned, status: lesson.status, activity: lesson.activity.trim(), observation: lesson.observation.trim() }));
   const metrics = project.evidence.metrics.filter(metric => metric.label.trim()).map(metric => ({
     label: metric.label.trim(), unit: metric.unit.trim(), before: metric.before, after: metric.after,

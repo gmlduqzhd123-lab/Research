@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { blankLesson, blankMetric, plannedStatus, lessonDateIssues, lessonStatusLabels, metricLimit, newId, type LessonStatus, evidenceEntered, summarizeMetric, type Evidence, type Lesson, type Metric } from './research';
+import { blankLesson, blankMetric, blankReference, levelsMismatch, referenceLimit, plannedStatus, lessonDateIssues, lessonStatusLabels, metricLimit, newId, type LessonStatus, evidenceEntered, summarizeMetric, type Evidence, type Lesson, type Metric, type Reference } from './research';
 import type { ContestProfile } from './competition';
 import { Field, objectParticle } from './Field';
 
@@ -16,6 +16,20 @@ function MetricFields({ metric, index, classSize, onChange, onRemove }: { metric
       <Field label="사후 측정일" inputId={`metric-${index}-afterDate`}>{id => <input type="date" id={id} value={metric.afterDate ?? ''} onChange={e => update('afterDate', e.target.value)} />}</Field>
       <Field label="결측·제외 기준" wide inputId={`metric-${index}-missing`}>{id => <input id={id} value={metric.missing} maxLength={200} placeholder="예: 사후 검사 결석 2명은 사전·사후 모두에서 제외" onChange={e => update('missing', e.target.value)} />}</Field>
     </div>
+    <fieldset className="level-fields">
+      <legend>수준별 인원 <span>선택 · 루브릭 등으로 상·중·하를 판정했을 때</span></legend>
+      {(['levelsBefore', 'levelsAfter'] as const).map(key => {
+        const counts = (metric[key] ?? '').split('/');
+        const set = (i: number, value: string) => {
+          const next = [0, 1, 2].map(j => (j === i ? value : counts[j] ?? '').replace(/\D/g, '').slice(0, 3));
+          update(key, next.some(Boolean) ? next.join('/') : '');
+        };
+        return <div className="level-row" key={key}><span>{key === 'levelsBefore' ? '사전' : '사후'}</span>
+          {['상', '중', '하'].map((level, i) => <Field key={level} label={level} inputId={`metric-${index}-${key}-${i}`}>{id => <input id={id} inputMode="numeric" maxLength={3} value={counts[i] ?? ''} onChange={e => set(i, e.target.value)} />}</Field>)}
+        </div>;
+      })}
+      {(levelsMismatch(metric.levelsBefore, metric.beforeN) || levelsMismatch(metric.levelsAfter, metric.afterN)) && <p className="inline-note alert-note" id={`metric-${index}-levels`}>상·중·하 인원의 합이 같은 시점의 유효 인원과 같아야 보고서 표에 넣습니다.</p>}
+    </fieldset>
     <label className="check-field"><input type="checkbox" checked={metric.sameGroup} onChange={e => update('sameGroup', e.target.checked)} /> 같은 학생을 동일한 지표와 단위로 비교했습니다.</label>
     {overClass && <div className="inline-note alert-note" id={`metric-${index}-over`}>유효 인원이 연구 기본 정보의 인원({classSize.trim()}명)보다 많습니다. 다른 학급의 집계가 섞이지 않았는지 확인해 주세요. 확인 전까지 변화량을 비교하지 않습니다.</div>}
     {metric.before && metric.after && !overClass && <div className="inline-note" role="status">{comparable ? `사후 − 사전: ${difference! > 0 ? '+' : ''}${difference}${metric.unit.trim() === '%' ? '%p' : ` ${metric.unit}`}${shares.before !== null && shares.after !== null ? ` (유효 인원 중 ${shares.before}% → ${shares.after}%)` : ''}` : !countsFit ? '단위가 ‘명’인 지표는 0 이상, 유효 인원 이하의 정수로 적어 주세요.' : (validValues ? '비교 조건을 확인하기 전까지 변화량 해석을 보류합니다.' : '집계값과 단위를 확인해 주세요.')}</div>}
@@ -59,6 +73,8 @@ export function EvidenceForm({ profile, evidence, classSize, planned, hasDraft, 
     setRemoved(null);
     requestAnimationFrame(() => document.getElementById(target)?.focus());
   };
+  const references = evidence.references ?? [];
+  const updateReference = <K extends keyof Reference>(referenceId: string, key: K, value: Reference[K]) => change({ ...evidence, references: references.map(item => item.id === referenceId ? { ...item, [key]: value } : item) });
   const coverage = plannedStatus(evidence, planned);
   const dateIssues = lessonDateIssues(evidence.lessons, planned, undefined, classSize);
   const updateLesson = <K extends keyof Lesson>(lessonId: string, key: K, value: Lesson[K]) => change({ ...evidence, lessons: evidence.lessons.map(lesson => lesson.id === lessonId ? { ...lesson, [key]: value } : lesson) });
@@ -114,6 +130,21 @@ export function EvidenceForm({ profile, evidence, classSize, planned, hasDraft, 
           </ul>}
         </div>)}
       </section>
+      <section className="surface" aria-labelledby="reference-heading">
+        <div className="card-heading"><div><h2 id="reference-heading" tabIndex={-1}>참고문헌</h2><p>실제로 읽고 참고한 문헌만 적어 주세요. ‘참고한 내용’을 적으면 보고서의 연구 배경에 출처와 함께 넣고, 목록은 참고 자료 절에 정리합니다.</p></div>
+          <button id="add-reference" type="button" className="button light" disabled={references.length >= referenceLimit} onClick={() => change({ ...evidence, references: [...references, { ...blankReference, id: newId() }] })}>+ 문헌 추가</button></div>
+        {references.length === 0 && <div className="empty-box">등록한 문헌이 없습니다. 앱은 문헌을 지어내지 않으므로, 참고한 자료가 있으면 직접 추가해 주세요.</div>}
+        {references.map((reference, index) => <div className="lesson" key={reference.id}>
+          <div className="lesson-head"><strong>문헌 {index + 1}</strong><button type="button" className="text-button" aria-label={`문헌 ${index + 1} 삭제`} onClick={() => change({ ...evidence, references: references.filter(item => item.id !== reference.id) })}>삭제</button></div>
+          <div className="field-grid">
+            <Field label="저자" inputId={`reference-${index}-author`}>{id => <input id={id} maxLength={120} value={reference.author} placeholder="예: 교육부" onChange={e => updateReference(reference.id, 'author', e.target.value)} />}</Field>
+            <Field label="연도" inputId={`reference-${index}-year`}>{id => <input id={id} inputMode="numeric" maxLength={10} value={reference.year} placeholder="예: 2022" onChange={e => updateReference(reference.id, 'year', e.target.value)} />}</Field>
+            <Field label="자료명" inputId={`reference-${index}-title`} wide>{id => <input id={id} maxLength={300} value={reference.title} onChange={e => updateReference(reference.id, 'title', e.target.value)} />}</Field>
+            <Field label="발행처·접근 정보" inputId={`reference-${index}-source`} wide>{id => <input id={id} maxLength={300} value={reference.source} placeholder="예: 학술지명 권(호), 쪽 / 발행 기관 / URL" onChange={e => updateReference(reference.id, 'source', e.target.value)} />}</Field>
+            <Field label="이 연구에서 참고한 내용" inputId={`reference-${index}-note`} wide>{id => <textarea id={id} rows={2} maxLength={500} value={reference.note} placeholder="원문을 옮기지 말고, 참고한 관점이나 방법을 내 말로 한두 문장 적어 주세요." onChange={e => updateReference(reference.id, 'note', e.target.value)} />}</Field>
+          </div>
+        </div>)}
+      </section>
       <section className="surface">
         <div className="card-heading"><div><h2 id="metric-heading" tabIndex={-1}>사전·사후 집계</h2><p>같은 기준으로 측정한 실제 집계값과 유효 인원을 지표별로 기록합니다. 최대 {metricLimit}개까지 넣을 수 있습니다.</p></div>
           <button id="add-metric" type="button" className="button light" disabled={evidence.metrics.length >= metricLimit} onClick={() => change({ ...evidence, metrics: [...evidence.metrics, { ...blankMetric, id: newId() }] })}>+ 지표 추가</button></div>
@@ -130,7 +161,7 @@ export function EvidenceForm({ profile, evidence, classSize, planned, hasDraft, 
       </section>
     </div>
     <div className="undo-toast" role="status">{removed && <><span>{removed.label}{objectParticle(removed.label)} 삭제했습니다.</span><button type="button" ref={undoButton} className="text-button" onClick={undoRemove}>되돌리기</button><button type="button" className="text-button" aria-label="삭제 안내 닫기" onClick={() => setRemoved(null)}>닫기</button></>}</div>
-    <aside className="subtle-card"><h2>문서에 반영되는 위치</h2><ol>{(profile.documents?.report.slice(2, 5) ?? ['실제 수업 운영', '검증과 결과', '결론과 제언']).map(title => <li key={title}>{title}</li>)}</ol><p>교사가 편집한 문장은 유지합니다. 표는 지금 입력한 집계와 실행 기록으로 갱신합니다. 반영하기 전 초안은 버전 기록에 남습니다.</p></aside>
+    <aside className="subtle-card"><h2>문서에 반영되는 위치</h2><ol>{(profile.documents?.report.slice(2, 5) ?? ['실제 수업 운영', '검증과 결과', '결론과 제언']).map(title => <li key={title}>{title}</li>)}</ol><p>참고문헌은 ‘{profile.documents?.report[0] ?? '연구 배경과 목적'}’, ‘{profile.documents?.report[5] ?? '참고 자료와 부록'}’ 절에 들어갑니다. 교사가 편집한 문장은 유지합니다. 표는 지금 입력한 집계와 실행 기록으로 갱신합니다. 반영하기 전 초안은 버전 기록에 남습니다.</p></aside>
     </div>
   </div>;
 }

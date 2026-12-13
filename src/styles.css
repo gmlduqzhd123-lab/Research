@@ -411,3 +411,20 @@ body.has-preview { overflow: hidden; }
 .review-comment { display: grid; gap: 4px; margin-top: 10px; font-family: system-ui, sans-serif; font-size: 13px; font-weight: 700; color: #294477; }
 .review-comment textarea { font-family: inherit; font-size: 14px; font-weight: 400; }
 @media print { .review-comment { display: none; } }
+
+/* Example buttons, lesson design note, level counts and writing help */
+.example-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.field-note { grid-column: 1 / -1; margin: -4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.55; }
+.level-fields { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 10px; margin: 12px 0 0; display: grid; gap: 6px; }
+.level-fields legend { font-size: 13px; font-weight: 700; color: #3e4f70; padding: 0 4px; }
+.level-fields legend span { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+.level-row { display: grid; grid-template-columns: 34px repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.level-row > span { font-size: 12px; font-weight: 700; color: var(--muted); padding-bottom: 12px; }
+.writing-help summary { font-size: 13px; font-weight: 700; color: #294477; cursor: pointer; min-height: 24px; }
+.writing-help h5 { font-size: 12px; color: #294477; margin: 6px 0 0; }
+.writing-help ul { list-style: disc; padding-left: 16px; gap: 3px; font-size: 12px; color: var(--muted); }
+.help-official { border-left: 3px solid var(--blue); padding-left: 8px; display: grid; gap: 4px; }
+.help-before, .help-after { display: grid; gap: 2px; }
+.help-before span, .help-after span { font-weight: 700; font-size: 11px; }
+.help-before span { color: #9a4b16; }
+.help-after span { color: #1f6b43; }

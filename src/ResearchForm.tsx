@@ -1,24 +1,28 @@
-import type { FormEvent } from 'react';
+import { useId, type FormEvent } from 'react';
 import type { Research } from './research';
 import type { ContestProfile } from './competition';
 import { Field } from './Field';
+import { lessonModel, lessonModels, subjectOptions, toolIds, toolLabels } from './content';
 
-export function ResearchForm({ profile, values, errors, onChange, onExample, onSubmit }: {
+export function ResearchForm({ profile, values, errors, onChange, onExample, onFullExample, onSubmit }: {
   profile: ContestProfile;
   values: Research;
   errors: Partial<Record<keyof Research, string>>;
   onChange: (key: keyof Research, value: string) => void;
   onExample: () => void;
+  onFullExample: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const models = lessonModels[values.subject.trim()] ?? [];
+  const modelNoteId = useId();
   return <form className="surface research-form" onSubmit={onSubmit} noValidate>
       <div className="card-heading">
         <div><h1 className="research-heading">연구 기본 정보</h1><p>교과와 학년을 고르고 학생 실태와 개선 목표를 적어 주세요.</p></div>
-        <button type="button" className="button light" onClick={onExample}>예시 불러오기</button>
+        <span className="example-actions"><button type="button" className="button light" onClick={onExample}>예시 불러오기</button><button type="button" className="button light" onClick={onFullExample}>실행 기록까지 채운 예시</button></span>
       </div>
       <div className="field-grid">
         <Field label="교과·영역" required error={errors.subject}>{id => <input id={id} aria-invalid={Boolean(errors.subject)} aria-describedby={errors.subject ? `${id}-error` : undefined} placeholder="예: 과학" maxLength={48} list="subject-options" value={values.subject} onChange={e => onChange('subject', e.target.value)} />}</Field>
-        <datalist id="subject-options">{['국어', '수학', '과학', '사회', '영어', '체육', '음악', '미술', '도덕', '실과', '통합교과'].map(subject => <option key={subject} value={subject} />)}</datalist>
+        <datalist id="subject-options">{subjectOptions.map(subject => <option key={subject} value={subject} />)}</datalist>
         <div className="target-fields" role="group" aria-label="연구대상">
           <Field label="학년" required error={errors.grade}>{id => <select id={id} aria-invalid={Boolean(errors.grade)} aria-describedby={errors.grade ? `${id}-error` : undefined} value={values.grade} onChange={e => onChange('grade', e.target.value)}>
             <option value="">학년 선택</option>{[1, 2, 3, 4, 5, 6].map(grade => <option value={grade} key={grade}>초등 {grade}학년</option>)}
@@ -34,6 +38,26 @@ export function ResearchForm({ profile, values, errors, onChange, onExample, onS
           <Field label="연구 제목" wide>{id => <input id={id} maxLength={120} value={values.title} placeholder="비워 두면 교과와 학년에 맞춰 제목을 넣습니다." onChange={e => onChange('title', e.target.value)} />}</Field>
           <Field label="단원">{id => <input id={id} maxLength={80} value={values.unit} onChange={e => onChange('unit', e.target.value)} />}</Field>
           <Field label="운영 기간">{id => <input id={id} maxLength={80} value={values.period} placeholder="예: 4차시 운영 예정" onChange={e => onChange('period', e.target.value)} />}</Field>
+        </div>
+      </details>
+      <details className="extras" open={values.model || values.tasks || values.tool || values.standards || values.terms ? true : undefined}>
+        <summary>수업 설계: 수업 모형·실천 과제·검사 도구 <span>선택</span></summary>
+        <div className="field-grid">
+          <Field label="수업 모형">{id => <select id={id} aria-describedby={modelNoteId} value={lessonModel(values.subject, values.model).id} disabled={!models.length} onChange={e => onChange('model', e.target.value)}>
+            {models.length ? models.map(item => <option key={item.id} value={item.id}>{item.name}</option>) : <option value="general">목표 중심 수업</option>}
+          </select>}</Field>
+          <p className="field-note wide" id={modelNoteId}>{models.length ? lessonModel(values.subject, values.model).summary : '교과·영역을 목록에서 고르면 교과별 수업 모형을 고를 수 있습니다.'}</p>
+          <Field label="실천 과제 수" error={errors.tasks}>{id => <select id={id} value={values.tasks ?? ''} onChange={e => onChange('tasks', e.target.value)}>
+            <option value="">기본 4차시 운영안</option>{[1, 2, 3].map(count => <option key={count} value={count}>실천 과제 {count}개</option>)}
+          </select>}</Field>
+          <Field label="과제별 차시" error={errors.perTask}>{id => <select id={id} value={values.perTask || '2'} disabled={!values.tasks} onChange={e => onChange('perTask', e.target.value)}>
+            {[1, 2, 3, 4].map(count => <option key={count} value={count}>{count}차시</option>)}
+          </select>}</Field>
+          <Field label="검사 도구">{id => <select id={id} value={values.tool || 'rubric'} onChange={e => onChange('tool', e.target.value)}>
+            {toolIds.map(tool => <option key={tool} value={tool}>{toolLabels[tool]}</option>)}
+          </select>}</Field>
+          <Field label="관련 성취기준" wide>{id => <textarea id={id} rows={2} maxLength={600} value={values.standards ?? ''} placeholder="교육과정 원문의 성취기준 코드와 문장을 그대로 옮겨 적어 주세요. 앱이 성취기준을 만들어 넣지는 않습니다." onChange={e => onChange('standards', e.target.value)} />}</Field>
+          <Field label="용어 정의" wide>{id => <textarea id={id} rows={2} maxLength={1000} value={values.terms ?? ''} placeholder={'한 줄에 하나씩 “용어: 뜻”으로 적어 주세요.\n예: 근거 기반 설명: 관찰 기록을 들어 자기 주장을 말하는 것'} onChange={e => onChange('terms', e.target.value)} />}</Field>
         </div>
       </details>
       <div className="form-actions"><button id="generate-draft" className="button primary" type="submit">{profile.id === 'materials-national-57-2026' ? '계획서·설명서' : '계획서·보고서'} 초안 만들기 <span aria-hidden="true">→</span></button></div>

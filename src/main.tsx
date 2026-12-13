@@ -13,7 +13,7 @@ import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { PrintPreview } from './PrintPreview';
-import { markStat, statsSummary, researchTitle, acceptReview, sectionBasis, contestProgress, projectProgress, carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { markStat, statsSummary, researchTitle, acceptReview, sectionBasis, contestProgress, projectProgress, carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { activeProjectPreference, allBackupPreference, backupPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
 import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
@@ -348,12 +348,12 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     setNotice(same ? '새 기준으로 초안을 다시 만들었습니다. 바뀐 문장은 없습니다.' : '새 기준으로 초안을 다시 만들었습니다. 직접 편집한 문장은 유지했고, 이전 초안은 버전 기록에 남겼습니다.');
   }
 
-  async function loadExample() {
+  async function loadExample(full = false) {
     if (projectProgress(project) && !await ask({ title: '현재 프로젝트를 가상 예시로 바꿀까요?', message: `${profile.title}에서 작성한 내용이 예시로 바뀝니다. 필요하면 먼저 프로젝트 메뉴에서 백업을 내려받으세요.`, confirmLabel: '예시로 바꾸기', danger: true })) return;
-    setProject({ ...newProject(profileId), inputs: contestExamples[profileId] ?? exampleResearch });
+    setProject({ ...newProject(profileId), inputs: contestExamples[profileId] ?? exampleResearch, evidence: full ? exampleEvidence(profileId) : blankEvidence });
     setEvidenceConfirmation('');
     setErrors({});
-    setNotice('가상의 초등 연구 예시를 불러왔습니다.');
+    setNotice(full ? '실행 기록과 사전·사후 집계까지 채운 가상 예시를 불러왔습니다. 초안을 만들면 보고서의 결과 절까지 볼 수 있습니다.' : '가상의 초등 연구 예시를 불러왔습니다.');
   }
 
   async function switchProject(next: string) {
@@ -580,7 +580,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       </div>
       {!ready && <div className="surface" role="status">저장한 프로젝트를 확인하고 있습니다…</div>}
       {ready && step === 'setup' && <div className="setup-layout">
-        <ResearchForm profile={profile} values={project.inputs} errors={errors} onChange={setInput} onSubmit={generate} onExample={loadExample} />
+        <ResearchForm profile={profile} values={project.inputs} errors={errors} onChange={setInput} onSubmit={generate} onExample={() => loadExample()} onFullExample={() => loadExample(true)} />
         <SetupGuide profile={profile} />
       </div>}
       {ready && step === 'draft' && project.draft && <>
