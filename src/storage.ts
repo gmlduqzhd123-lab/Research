@@ -1,6 +1,6 @@
 import { getProfile, isProfileId, profile, profiles, type ProfileId } from './competition';
 import { isPeerReview, reviewLimit, type PeerReview } from './review';
-import { evidenceEntered, blankLesson, blankMetric, historyLimit, metricLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type ProjectStats, type Research } from './research';
+import { evidenceEntered, blankLesson, blankMetric, historyLimit, metricLimit, referenceLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type ProjectStats, type Research } from './research';
 
 export type Snapshot = { revision: number; project: Project; savedAt?: string };
 const databaseName = 'elementary-research-studio-v1';
@@ -189,8 +189,11 @@ const shortText = (value: unknown): value is string => typeof value === 'string'
 const textFields = (value: unknown, keys: string[]) => record(value) && keys.every(key => shortText(value[key]));
 const optionalBoolean = (value: unknown) => value === undefined || typeof value === 'boolean';
 // Fields added after version 2 shipped; older projects simply lack them.
-const optionalText = (value: unknown, keys: string[]) => record(value) && keys.every(key => value[key] === undefined || (typeof value[key] === 'string' && (value[key] as string).length <= 200));
-const isInputs = (value: unknown) => textFields(value, ['title', 'subject', 'grade', 'count', 'baseline', 'goal', 'unit', 'period']);
+const optionalText = (value: unknown, keys: string[], max = 200) => record(value) && keys.every(key => value[key] === undefined || (typeof value[key] === 'string' && (value[key] as string).length <= max));
+const isInputs = (value: unknown) => textFields(value, ['title', 'subject', 'grade', 'count', 'baseline', 'goal', 'unit', 'period'])
+  && optionalText(value, ['model', 'tasks', 'perTask', 'tool']) && optionalText(value, ['standards', 'terms'], 1000);
+const isReferences = (value: unknown) => value === undefined || (Array.isArray(value) && value.length <= referenceLimit
+  && value.every(item => textFields(item, ['id', 'author', 'year', 'title', 'source', 'note'])));
 const metricText = ['label', 'unit', 'before', 'beforeN', 'after', 'afterN'];
 const statuses = new Set(['done', 'changed', 'skipped']);
 
@@ -205,7 +208,8 @@ function isEvidence(value: unknown) {
   return record(value) && Array.isArray(value.lessons) && value.lessons.length <= 40
     && value.lessons.every(lesson => textFields(lesson, ['id', 'date', 'activity', 'observation', 'planned', 'note']) && statuses.has((lesson as Record<string, unknown>).status as string) && optionalText(lesson, ['participants', 'artifact']))
     && Array.isArray(value.metrics) && value.metrics.length <= metricLimit
-    && value.metrics.every(metric => textFields(metric, ['id', ...metricText, 'missing']) && typeof (metric as Record<string, unknown>).sameGroup === 'boolean' && optionalText(metric, ['beforeDate', 'afterDate']));
+    && value.metrics.every(metric => textFields(metric, ['id', ...metricText, 'missing']) && typeof (metric as Record<string, unknown>).sameGroup === 'boolean' && optionalText(metric, ['beforeDate', 'afterDate', 'levelsBefore', 'levelsAfter']))
+    && isReferences(value.references);
 }
 
 /** Version 1 kept one measurement and no link to the plan. */

@@ -55,3 +55,18 @@ test('요약서 편집기와 입력 경고에도 중간 이상 접근성 위반�
   await page.locator('#comment-report-results').fill('의견');
   await check(page, '동료 검토 화면');
 });
+
+test('수업 설계 입력, 작성 도움말, 참고문헌·수준별 인원 입력에도 중간 이상 접근성 위반이 없다', async ({ page }) => {
+  await startContest(page, '디지털교육연구대회');
+  await page.getByRole('button', { name: '실행 기록까지 채운 예시' }).click();
+  await page.getByText('수업 설계: 수업 모형·실천 과제·검사 도구').click();
+  await page.getByLabel('실천 과제 수').selectOption('2');
+  await check(page, '수업 설계 입력');
+  await page.getByRole('button', { name: /초안 만들기/ }).click();
+  await page.getByText('작성 도움말').click();
+  await check(page, '작성 도움말');
+  await goToStep(page, /실행·근거/);
+  await page.getByRole('button', { name: '+ 문헌 추가' }).click();
+  await page.locator('#metric-0-levelsBefore-0').fill('7');
+  await check(page, '참고문헌·수준별 인원');
+});

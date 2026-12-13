@@ -1,7 +1,36 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { changedSections, summaryCheck, pageEstimate, sectionDiffs, historyLimit, type DraftVersion, commonReviewStatuses, criteriaForSection, missingGuides, researchFieldLabels, researchTitle, reviewDone, sectionLinks, summarizeMetric, textLength, type Draft, type Kind, type Section } from './research';
+import { changedSections, summaryCheck, pageEstimate, sectionDiffs, historyLimit, type DraftVersion, commonReviewStatuses, criteriaForSection, missingGuides, researchFieldLabels, inputDisplay, researchTitle, reviewDone, sectionLinks, summarizeMetric, textLength, type Draft, type Kind, type Section } from './research';
 import type { sectionComments } from './review';
 import { documentLabels, type ContestProfile, type ProfileId } from './competition';
+import { sectionHelp } from './content';
+
+/** The contest's writing note that belongs to a section, from the profile's reading of its guide. */
+function contestNote(profile: ContestProfile, sectionId: string) {
+  const documents = profile.documents;
+  if (!documents) return '';
+  if (sectionId === 'design' || sectionId === 'method') return documents.designGuide;
+  if (sectionId === 'practice') return documents.actionGuide;
+  if (sectionId === 'measure' || sectionId === 'results') return documents.evidenceGuide;
+  return '';
+}
+
+function WritingHelp({ profile, sectionId }: { profile: ContestProfile; sectionId: string }) {
+  const help = sectionHelp[sectionId];
+  const note = contestNote(profile, sectionId);
+  if (!help && !note) return null;
+  return <details className="guide-block writing-help">
+    <summary>작성 도움말</summary>
+    {note && <div className="help-official"><h5>대회 요강에 따른 작성 주안점</h5><p>{note}</p><small className="guide-source">{profile.review.citation}</small></div>}
+    {help && <>
+      <h5>읽는 사람이 확인하는 점</h5><p>{help.checks}</p>
+      <h5>피할 표현</h5><ul>{help.avoid.map(item => <li key={item}>{item}</li>)}</ul>
+      <h5>고쳐 쓰기 예</h5>
+      <p className="help-before"><span>고치기 전</span>{help.before}</p>
+      <p className="help-after"><span>고친 뒤</span>{help.after}</p>
+      <small className="guide-source">앱이 만든 작성 참고입니다. 공식 심사기준이 아닙니다.</small>
+    </>}
+  </details>;
+}
 
 export function DocumentTable({ table }: { table: NonNullable<Section['table']> }) {
   return <div className="table-scroll"><table><caption>{table.title}</caption><thead><tr>{table.headers.map((header, i) => <th key={i} scope="col">{header}</th>)}</tr></thead>
@@ -35,6 +64,7 @@ function SectionGuide({ profile, draft, kind, section, onSetup, onEvidence }: {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   const lessons = draft.evidence.lessons.filter(lesson => lesson.activity.trim());
   const labelled = draft.evidence.metrics.filter(metric => metric.label.trim());
+  const references = (draft.evidence.references ?? []).filter(reference => reference.title.trim() || reference.author.trim());
   const comparableCount = labelled.filter(metric => summarizeMetric(metric, draft.inputs.count).comparable).length;
   return <aside className="section-guide" aria-label="이 절의 기준과 근거">
     <h3>이 절의 기준과 근거</h3>
@@ -42,7 +72,7 @@ function SectionGuide({ profile, draft, kind, section, onSetup, onEvidence }: {
     {section.missing && <div className="guide-block guide-missing">
       <h4>보완할 내용</h4>
       <p>{missingGuides[section.id] ?? '입력이 비어 있는 항목을 확인해 주세요.'}</p>
-      {(links?.lessons || links?.metric) && <button type="button" className="text-button" onClick={onEvidence}>실행·근거 입력하기</button>}
+      {(links?.lessons || links?.metric || links?.references) && <button type="button" className="text-button" onClick={onEvidence}>실행·근거 입력하기</button>}
     </div>}
     <div className="guide-block">
       <h4>관련 심사 항목</h4>
@@ -52,15 +82,17 @@ function SectionGuide({ profile, draft, kind, section, onSetup, onEvidence }: {
       })}</ul> : <p>이 절과 직접 연결된 심사 항목은 없습니다.</p>}
       <small className="guide-source">{profile.review.citation}</small>
     </div>
-    {links && (links.inputs.length > 0 || links.lessons || links.metric) && <div className="guide-block">
+    <WritingHelp profile={profile} sectionId={section.id} />
+    {links && (links.inputs.length > 0 || links.lessons || links.metric || links.references) && <div className="guide-block">
       <h4>연결된 입력</h4>
       <dl>
-        {links.inputs.map(key => <div key={key}><dt>{researchFieldLabels[key]}</dt><dd>{draft.inputs[key].trim() ? (key === 'grade' ? `초등 ${draft.inputs[key]}학년` : draft.inputs[key]) : <em>미입력</em>}</dd></div>)}
+        {links.inputs.map(key => <div key={key}><dt>{researchFieldLabels[key]}</dt><dd>{inputDisplay(draft.inputs, key) || <em>미입력</em>}</dd></div>)}
         {links.lessons && <div><dt>실행 기록</dt><dd>{lessons.length ? `${lessons.length}건` : <em>없음</em>}</dd></div>}
+        {links.references && <div><dt>참고문헌</dt><dd>{references.length ? `${references.length}건` : <em>없음</em>}</dd></div>}
         {links.metric && <div><dt>사전·사후 집계</dt><dd>{labelled.length ? `지표 ${labelled.length}개 · 비교 가능 ${comparableCount}개` : <em>없음</em>}</dd></div>}
       </dl>
       {links.inputs.length > 0 && <button type="button" className="text-button" onClick={onSetup}>연구 정보 수정</button>}
-      {(links.lessons || links.metric) && !section.missing && <button type="button" className="text-button" onClick={onEvidence}>실행·근거 수정</button>}
+      {(links.lessons || links.metric || links.references) && !section.missing && <button type="button" className="text-button" onClick={onEvidence}>실행·근거 수정</button>}
     </div>}
   </aside>;
 }
