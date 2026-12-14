@@ -70,3 +70,36 @@ test('수업 설계 입력, 작성 도움말, 참고문헌·수준별 인원 입
   await page.locator('#metric-0-levelsBefore-0').fill('7');
   await check(page, '참고문헌·수준별 인원');
 });
+
+test('표 고치기, 표 재확인, 차시 연결 대화상자, 자료전 입력에도 중간 이상 접근성 위반이 없다', async ({ page }) => {
+  await startContest(page, '수업혁신사례연구대회');
+  await page.getByRole('button', { name: '실행 기록까지 채운 예시' }).click();
+  await page.getByRole('button', { name: /초안 만들기/ }).click();
+  await page.getByRole('button', { name: '연구보고서' }).click();
+  await page.locator('nav[aria-label$="목차"]').getByRole('button', { name: /^4/ }).click();
+  await page.getByRole('button', { name: '표 고치기' }).click();
+  await check(page, '표 고치기');
+  await page.locator('#table-cell-0-1').fill('교사가 고친 값');
+  await page.getByRole('button', { name: '표 저장' }).click();
+  await goToStep(page, /실행·근거/);
+  await page.locator('#metric-0-after').fill('3.5');
+  await page.locator('#apply-evidence').click();
+  await goToStep(page, /초안 편집/);
+  await expect(page.locator('#table-recheck-box')).toBeVisible();
+  await check(page, '표 재확인');
+  await goToStep(page, /연구 정보/);
+  await page.getByText('수업 설계: 수업 모형·실천 과제·검사 도구').click();
+  await page.getByLabel('실천 과제 수').selectOption('3');
+  await page.getByRole('button', { name: /초안 만들기/ }).click();
+  await expect(page.locator('dialog')).toContainText('새 차시에 연결');
+  await check(page, '차시 연결 대화상자', 'dialog');
+  await page.locator('dialog').getByRole('button', { name: '그대로 두기' }).click();
+  await goToStep(page, /실행·근거/);
+  await expect(page.locator('#stale-lessons')).toBeVisible();
+  await check(page, '계획에 없는 차시 안내');
+  await page.getByRole('button', { name: '대회 변경' }).click();
+  await page.locator('.contest-card', { hasText: '전국교육자료전' }).filter({ hasText: '2027' }).click();
+  await page.getByRole('button', { name: '예시 불러오기' }).click();
+  await page.getByText('수업 설계: 수업 모형·실천 과제·검사 도구').click();
+  await check(page, '자료전 수업 설계 입력');
+});

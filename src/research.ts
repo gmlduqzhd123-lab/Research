@@ -1,6 +1,6 @@
-import { getProfile, profile, type ContestProfile, type ProfileId } from './competition';
+import { getProfile, isMaterialsContest, profile, type ContestProfile, type ProfileId } from './competition';
 import type { PeerReview } from './review';
-import { gradeBandNote, lessonModel, lessonModels, toolId, toolLabels, toolSentence, toolTable, type LessonModel } from './content';
+import { defaultTool, gradeBandNote, lessonModel, lessonModels, toolId, toolLabels, toolSentence, toolTable, type LessonModel } from './content';
 
 export type Research = {
   title: string;
@@ -54,16 +54,35 @@ export type Metric = {
   levelsAfter?: string;
 };
 /** A work the teacher cited; `note` is what the study took from it, in the teacher's words. */
-export type Reference = { id: string; author: string; year: string; title: string; source: string; note: string };
+export type ReferenceKind = 'journal' | 'book' | 'thesis' | 'report' | 'web';
+export type Reference = { id: string; author: string; year: string; title: string; source: string; note: string; kind?: ReferenceKind };
+/** What the source field holds for each kind of work, shown as its hint. */
+export const referenceKinds: Record<ReferenceKind, { label: string; source: string }> = {
+  journal: { label: '학술지 논문', source: '예: 학술지명, 권(호), 쪽' },
+  book: { label: '단행본', source: '예: 출판사' },
+  thesis: { label: '학위논문', source: '예: 대학교 교육대학원 석사학위논문' },
+  report: { label: '보고서·정책자료', source: '예: 발행 기관, 보고서 번호' },
+  web: { label: '웹 자료', source: '예: 사이트명, URL, 접속일' },
+};
 export type Evidence = { lessons: Lesson[]; metrics: Metric[]; references?: Reference[] };
 export type Kind = 'plan' | 'report';
 export type DataTable = { title: string; headers: [string, string, string, string]; rows: [string, string, string, string][] };
+/** Rows a table may hold, as storage accepts. */
+export const tableRowLimit = 40;
 export type Section = {
   id: string; title: string; paragraphs: string[]; table?: DataTable; missing?: boolean; edited?: boolean;
   /** Fingerprint of the automatic text and table an edited section started from. */
   basis?: string;
   /** The newer automatic text, kept when the evidence behind an edited section changed; the teacher re-checks it. */
   review?: string[];
+  /** Fingerprint of the automatic content `review` came from; it becomes `basis` once the teacher confirms. */
+  reviewBasis?: string;
+  /** The teacher changed the table; it is kept when the draft is made again. */
+  tableEdited?: boolean;
+  /** Fingerprint of the automatic table the teacher's table started from. */
+  tableBasis?: string;
+  /** The newer automatic table, kept when the evidence behind an edited table changed. */
+  tableReview?: DataTable;
 };
 export type Draft = {
   inputs: Research; evidence: Evidence; plan: Section[]; report: Section[];
@@ -119,11 +138,16 @@ export const exampleResearch: Research = {
   period: '4차시 운영 예정',
 };
 
+const materialsExample: Research = { ...exampleResearch, subject: '수학', title: '분수 크기를 비교하는 조립형 활동판', baseline: '가상 학급 학생들은 분수를 기호로 비교할 수 있지만 그림으로 그 이유를 설명하기 어렵다.', unit: '분수의 크기 비교', goal: '두 분수의 크기를 조립형 활동판으로 나타내고 비교의 근거를 설명한다.' };
+const fieldExample: Research = { ...exampleResearch, subject: '국어', title: '근거에 응답하는 독서 대화로 읽기 참여 높이기', baseline: '가상 학급에서 읽기 토론에 참여하는 학생이 일부에 집중되고 근거를 제시하는 발언이 적다.', unit: '읽기 토의', goal: '학생마다 글 속 근거를 들어 말하고 친구 설명에 질문으로 응답한다.' };
+
 export const contestExamples: Partial<Record<ProfileId, Research>> = {
   'digital-national-20-2026': { ...exampleResearch, title: '디지털 공동기록으로 과학 설명 고치기', unit: '실험 결과와 디지털 협업 기록', goal: '공동기록에서 증거를 찾아 자신의 설명을 수정하고 수정 이유를 밝힌다.' },
-  'materials-national-57-2026': { ...exampleResearch, subject: '수학', title: '분수 크기를 비교하는 조립형 활동판', baseline: '가상 학급 학생들은 분수를 기호로 비교할 수 있지만 그림으로 그 이유를 설명하기 어렵다.', unit: '분수의 크기 비교', goal: '두 분수의 크기를 조립형 활동판으로 나타내고 비교의 근거를 설명한다.' },
+  'materials-national-57-2026': materialsExample,
+  'materials-national-58-2027': materialsExample,
   'character-national-2026': { ...exampleResearch, subject: '도덕', title: '존중을 실천하는 학급 대화', baseline: '가상 학급 모둠 대화에서 친구의 의견을 끝까지 듣지 않고 자신의 의견을 반복하는 모습이 관찰되었다.', unit: '존중과 협력', goal: '친구의 말을 요약하고 서로의 제안을 존중하는 표현으로 답한다.' },
-  'field-national-70-2026': { ...exampleResearch, subject: '국어', title: '근거에 응답하는 독서 대화로 읽기 참여 높이기', baseline: '가상 학급에서 읽기 토론에 참여하는 학생이 일부에 집중되고 근거를 제시하는 발언이 적다.', unit: '읽기 토의', goal: '학생마다 글 속 근거를 들어 말하고 친구 설명에 질문으로 응답한다.' },
+  'field-national-70-2026': fieldExample,
+  'field-national-71-2027': fieldExample,
 };
 
 /** Observations for the fictional example; every line describes an invented class. */
@@ -154,9 +178,9 @@ export function exampleEvidence(profileId: ProfileId): Evidence {
     id: `example-lesson-${i + 1}`,
     date: `2026-09-${String(7 + i * 7).padStart(2, '0')}`,
     planned: name,
-    activity: profileId === 'materials-national-57-2026' ? `${schedule[i]?.[1] ?? name}: ${schedule[i]?.[2] ?? ''} 확인` : schedule[i]?.[2] ?? name,
-    observation: (profileId === 'materials-national-57-2026' ? materialsObservations : exampleObservations)[Math.min(i, 3)],
-    participants: profileId === 'materials-national-57-2026' && i < 2 ? '' : i === 1 ? '23' : inputs.count,
+    activity: isMaterialsContest(profileId) ? `${schedule[i]?.[1] ?? name}: ${schedule[i]?.[2] ?? ''} 확인` : schedule[i]?.[2] ?? name,
+    observation: (isMaterialsContest(profileId) ? materialsObservations : exampleObservations)[Math.min(i, 3)],
+    participants: isMaterialsContest(profileId) && i < 2 ? '' : i === 1 ? '23' : inputs.count,
     artifact: i === 0 ? '' : `부록 ${i} 활동지(익명)`,
   }));
   return {
@@ -469,8 +493,9 @@ export const localDraftProvider: DraftProvider = {
     const details = inputDescriptions(inputs);
     const subject = tidy(inputs.subject);
     const chosen = lessonModel(subject, inputs.model);
-    const tool = toolId(inputs.tool);
-    const shape = planShape(inputs);
+    const tool = toolId(inputs.tool, defaultTool(profileId));
+    // The materials contest plans its own four making stages, so practice tasks do not apply.
+    const shape = isMaterialsContest(profileId) ? null : planShape(inputs);
     const activities = plannedActivities(inputs);
     const lessonTotal = activities.rows.length;
     const standards = tidy(inputs.standards ?? '');
@@ -502,7 +527,7 @@ export const localDraftProvider: DraftProvider = {
     const references = referenceTable(evidence);
     const report = [
       row('overview', '연구 배경과 목적', [design[1], design[2], `연구 질문: ${question}`, ...backgroundParagraphs(evidence)]),
-      row('method', '연구 설계와 방법', [reportContext, ...(standards ? [`관련 성취기준: ${standards}`] : []), `${modelText} 계획과 달라진 활동이 있으면 실제 수업 운영 기록에 그 이유를 함께 적었다.`, `검사 도구: 사전·사후에 같은 ${toolLabels[tool]}${instrumentalJosa(toolLabels[tool])} 수행을 비교하도록 설계했다.`, ...(terms ? [terms] : [])]),
+      row('method', '연구 설계와 방법', [reportContext, ...(standards ? [`관련 성취기준: ${standards}`] : []), `${modelText} 계획과 달라진 활동이 있으면 실제 수업 운영 기록에 그 이유를 함께 적었다.`, tool === 'usage' ? '검사 도구: 현장 적용 차시마다 자료 사용 관찰표로 학생이 자료를 쓰는 장면을 기록하도록 설계했다.' : `검사 도구: 사전·사후에 같은 ${toolLabels[tool]}${instrumentalJosa(toolLabels[tool])} 수행을 비교하도록 설계했다.`, ...(terms ? [terms] : [])]),
       ...reportEvidence(evidence, profileId, plannedLessons(plan), inputs.count),
       references
         ? row('appendix', '참고 자료와 부록', [`본문에서 참고한 문헌은 다음과 같다. 검사 도구(${toolLabels[tool]})와 익명화한 수업 자료는 부록으로 붙인다.`], references)
@@ -512,7 +537,7 @@ export const localDraftProvider: DraftProvider = {
     if (documents) {
       plan.forEach((section, i) => { section.title = documents.plan[i]; });
       report.forEach((section, i) => { section.title = documents.report[i]; });
-      if (profileId === 'materials-national-57-2026') {
+      if (isMaterialsContest(profileId)) {
         plan[3].paragraphs = ['설계, 제작, 현장 적용, 개선·보급의 네 단계로 진행할 계획이다. 단계마다 확인할 항목과 남길 자료를 정했다.'];
         plan[3].table = {
           title: '교육자료 제작 계획', headers: ['단계', '제작 과제', '확인 항목', '남길 자료'],
@@ -545,26 +570,102 @@ export function sectionBasis(section: Pick<Section, 'paragraphs' | 'table'>) {
 export function carryEdits(next: Section[], current: Section[]) {
   return next.map(section => {
     const previous = current.find(item => item.id === section.id);
-    if (!previous?.edited) return section;
-    const now = sectionBasis(section);
-    // Edits saved before fingerprints existed have no basis; the current automatic content becomes it.
-    const basis = previous.basis ?? now;
-    const carried: Section = { ...section, paragraphs: previous.paragraphs, edited: true, basis };
-    if (basis !== now) carried.review = section.paragraphs;
+    if (!previous?.edited && !previous?.tableEdited) return section;
+    let carried: Section = section;
+    if (previous.edited) {
+      const now = sectionBasis(section);
+      // Edits saved before fingerprints existed have no basis; the current automatic content becomes it.
+      const basis = previous.basis ?? now;
+      carried = { ...carried, paragraphs: previous.paragraphs, edited: true, basis };
+      if (basis !== now) { carried.review = section.paragraphs; carried.reviewBasis = now; }
+    }
+    if (previous.tableEdited && previous.table) {
+      const now = tableBasis(section.table);
+      const basis = previous.tableBasis ?? now;
+      carried = { ...carried, table: previous.table, tableEdited: true, tableBasis: basis };
+      // With no automatic table any more, an empty one tells the teacher the evidence behind it is gone.
+      if (basis !== now) carried.tableReview = section.table ?? { ...previous.table, rows: [] };
+    }
     return carried;
   });
 }
 
+/**
+ * Makes the draft again from the inputs and evidence, keeping the teacher's edits. The report's
+ * evidence sections follow the plan as kept, so a renamed lesson in an edited schedule stays linked.
+ */
+export function regenerate(inputs: Research, evidence: Evidence, profileId: ProfileId, previous: Draft | null): Draft {
+  const automatic = automaticDraft(inputs, evidence, profileId, previous);
+  if (!previous) return automatic;
+  return {
+    ...automatic, plan: carryEdits(automatic.plan, previous.plan), report: carryEdits(automatic.report, previous.report),
+    ...(previous.summary ? { summary: previous.summary } : {}),
+  };
+}
+
+/** The automatic draft, before the teacher's edits are carried; report evidence follows the plan as kept. */
+export function automaticDraft(inputs: Research, evidence: Evidence, profileId: ProfileId, previous: Draft | null): Draft {
+  const generated = localDraftProvider.generate(inputs, evidence, profileId);
+  if (!previous) return generated;
+  const fresh = reportEvidence(evidence, profileId, plannedLessons(carryEdits(generated.plan, previous.plan)), inputs.count);
+  return { ...generated, report: generated.report.map(section => fresh.find(item => item.id === section.id) ?? section) };
+}
+
+/** The automatic version of one section of a draft. */
+export const automaticSection = (draft: Draft, kind: Kind, id: string, profileId: ProfileId) =>
+  automaticDraft(draft.inputs, draft.evidence, profileId, draft)[kind].find(section => section.id === id);
+
+/**
+ * Points lessons at the new plan's lessons when the plan changed: a name that is gone moves to the
+ * lesson in the same place, or the same relative place when the number of lessons changed.
+ */
+export function relinkLessons(lessons: readonly Lesson[], from: readonly string[], to: readonly string[]) {
+  const moves: { from: string; to: string }[] = [];
+  const next = lessons.map(lesson => {
+    const index = from.indexOf(lesson.planned);
+    if (!lesson.planned || to.includes(lesson.planned) || index < 0 || !to.length) return lesson;
+    const target = to[from.length === to.length ? index : Math.round(index * (to.length - 1) / Math.max(from.length - 1, 1))];
+    if (!moves.some(move => move.from === lesson.planned)) moves.push({ from: lesson.planned, to: target });
+    return { ...lesson, planned: target };
+  });
+  return { lessons: next, moves };
+}
+
+/** Lessons whose planned lesson is no longer in the plan. */
+export const unlinkedLessons = (lessons: readonly Lesson[], planned: readonly string[]) => lessons.filter(lesson => lesson.planned && !planned.includes(lesson.planned));
+
+/** Writing instructions that earlier versions put in the body; drafts made then still carry them. */
+const legacyPhrases = [
+  '아래 차시는 운영안이다', '계획 단계에서 정한 과제와 실제로 운영한 내용을 연결한다', '등록한 수업 기록과 사전·사후 집계를 함께 검토한다',
+  '연구 효과 해석에는 실제 기록과 검증 방법의 검토가 필요하다', '아래 표의 세부 내용은 실제 일정에 맞춰 채운다', '변화의 크기와 적용 범위는 수업 후 증거를 확인해 서술한다',
+];
+
+/** Sections that still hold an earlier version's writing instructions in the body. */
+export function legacySections(draft: Draft, profileId: ProfileId) {
+  const documents = getProfile(profileId).documents;
+  const guides = documents ? [documents.designGuide, documents.actionGuide, documents.evidenceGuide] : [];
+  return (['plan', 'report'] as const).flatMap(kind => draft[kind]
+    .filter(section => section.paragraphs.some(paragraph => guides.includes(paragraph.trim()) || legacyPhrases.some(phrase => paragraph.includes(phrase))))
+    .map(section => ({ kind, id: section.id, title: section.title, edited: Boolean(section.edited) })));
+}
+
+/** Fingerprint of an automatic table, or of its absence. */
+export const tableBasis = (table?: DataTable) => table ? sectionBasis({ paragraphs: [], table }) : 'none';
+
 /** Marks an edited section as checked against the newer automatic text, keeping the teacher's text. */
 export function acceptReview(section: Section): Section {
-  if (!section.review) return section;
-  const { review, ...rest } = section;
-  return { ...rest, basis: sectionBasis({ paragraphs: review, table: section.table }) };
+  if (!section.review && !section.tableReview) return section;
+  const { review, tableReview, reviewBasis, ...rest } = section;
+  const accepted: Section = { ...rest };
+  // Reviews saved before `reviewBasis` existed came from an untouched table, which is still the section's.
+  if (review) accepted.basis = reviewBasis ?? sectionBasis({ paragraphs: review, table: section.table });
+  if (tableReview) accepted.tableBasis = tableReview.rows.length ? tableBasis(tableReview) : 'none';
+  return accepted;
 }
 
 /** Edited sections whose evidence changed after the edit, in document order. */
 export function sectionsToRecheck(draft: Draft) {
-  return (['plan', 'report'] as const).flatMap(kind => draft[kind].filter(section => section.edited && section.review).map(section => ({ kind, id: section.id, title: section.title })));
+  return (['plan', 'report'] as const).flatMap(kind => draft[kind].filter(section => (section.edited && section.review) || (section.tableEdited && section.tableReview)).map(section => ({ kind, id: section.id, title: section.title })));
 }
 
 export function updateReport(draft: Draft, evidence: Evidence, profileId: ProfileId = profile.id): Draft {
@@ -717,13 +818,13 @@ export function criteriaForSection<T extends CriterionLike>(criteria: readonly T
 
 export const reviewDone = (status: string) => status === '기록 입력됨' || status === '비교 조건 입력됨';
 
-export type ReviewExtras = { identityFindings?: number; planPhrases?: number; summaryIssue?: boolean; dateIssues?: number; recheck?: number; aiPending?: boolean };
+export type ReviewExtras = { identityFindings?: number; planPhrases?: number; summaryIssue?: boolean; dateIssues?: number; recheck?: number; aiPending?: boolean; legacy?: number };
 
 export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, extras: ReviewExtras = {}) {
-  const { identityFindings = 0, planPhrases: planPhrasesFound = 0, summaryIssue = false, dateIssues = 0, recheck = 0, aiPending = false } = extras;
+  const { identityFindings = 0, planPhrases: planPhrasesFound = 0, summaryIssue = false, dateIssues = 0, recheck = 0, aiPending = false, legacy = 0 } = extras;
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   // The identity check stays manual unless the automatic scan found something to fix.
-  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : []), ...(summaryIssue ? ['보완 필요'] : []), ...(dateIssues ? ['보완 필요'] : []), ...(recheck ? ['보완 필요'] : []), ...(aiPending ? ['직접 확인'] : [])];
+  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : []), ...(summaryIssue ? ['보완 필요'] : []), ...(dateIssues ? ['보완 필요'] : []), ...(recheck ? ['보완 필요'] : []), ...(legacy ? ['보완 필요'] : []), ...(aiPending ? ['직접 확인'] : [])];
   return {
     attention: list.filter(status => status === '보완 필요').length,
     manual: list.filter(status => status === '직접 확인').length,
@@ -769,7 +870,7 @@ export function inputDisplay(inputs: Research, key: keyof Research) {
   const value = (inputs[key] ?? '').trim();
   if (key === 'grade') return value ? `초등 ${value}학년` : '';
   if (key === 'model') return lessonModel(inputs.subject, value).name;
-  if (key === 'tool') return toolLabels[toolId(value)];
+  if (key === 'tool') return value ? toolLabels[toolId(value)] : '대회 기본 도구';
   if (key === 'tasks') return value ? `${value}개` : '기본 4차시 운영안';
   if (key === 'perTask') return planShape(inputs) ? `${planShape(inputs)!.perTask}차시` : '';
   return value;
@@ -831,7 +932,7 @@ const kftaSummary = ['연구의 필요성 및 목적', '연구 대상 및 기간
 export function summaryHeadings(profileId: ProfileId): readonly string[] | null {
   const contest = getProfile(profileId);
   if (!contest.documents?.summaryLabel) return null;
-  return contest.documents.summaryHeadings ?? (profileId === 'materials-national-57-2026' ? materialsSummary : contest.layout === 'digital' ? digitalSummary : kftaSummary);
+  return contest.documents.summaryHeadings ?? (isMaterialsContest(profileId) ? materialsSummary : contest.layout === 'digital' ? digitalSummary : kftaSummary);
 }
 
 export const summaryItemChars = 175;
@@ -855,7 +956,7 @@ export function autoSummary(draft: Draft, profileId: ProfileId) {
   const headings = summaryHeadings(profileId) ?? [];
   const bodyStart = draft.report[0].paragraphs[1] ?? draft.inputs.goal;
   const reportedResult = draft.report[3].paragraphs[0];
-  const values = profileId === 'materials-national-57-2026'
+  const values = isMaterialsContest(profileId)
     ? [bodyStart, draft.report[1].paragraphs[0], '주자료·보조자료별 자료명과 수량 입력 필요', `${draft.report[2].paragraphs[0]} ${reportedResult}`]
     : [bodyStart, draft.report[1].paragraphs[0], draft.report[2].paragraphs[0], reportedResult, draft.report[4].paragraphs[0]];
   return headings.map((_, index) => clipSentences(values[index] ?? '') || '연구 내용 입력 필요');

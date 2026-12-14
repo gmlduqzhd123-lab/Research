@@ -1,10 +1,10 @@
 import type { Finding } from './privacy';
 import type { PeerReview } from './review';
-import { sectionsToRecheck, summaryCheck, pageEstimate, planWording, lessonDateIssues, plannedLessons, commonReviewStatuses, criterionTargets, exportBlocker, reviewDone, reviewSummary, type changedFields, type Draft, type Kind } from './research';
+import { legacySections, sectionsToRecheck, summaryCheck, pageEstimate, planWording, lessonDateIssues, plannedLessons, commonReviewStatuses, criterionTargets, exportBlocker, reviewDone, reviewSummary, type changedFields, type Draft, type Kind } from './research';
 import { aiUseStatus, documentLabels, type ContestProfile, type ProfileId } from './competition';
 import { profileStatus } from './ContestBar';
 
-export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onDocx, reviews, onReviewRequest, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding }: {
+export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onDocx, reviews, onReviewRequest, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding, onRenewLegacy }: {
   profile: ContestProfile;
   draft: Draft;
   findings: Finding[];
@@ -25,6 +25,7 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
   onEvidence: (target: 'practice' | 'method' | 'apply') => void;
   onSection: (kind: Kind, id: string) => void;
   onShowRules: () => void;
+  onRenewLegacy: () => void;
 }) {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   const labels = documentLabels(profile);
@@ -35,8 +36,9 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
   const dateIssues = lessonDateIssues(draft.evidence.lessons, plannedLessons(draft.plan), undefined, draft.inputs.count);
   const dateFixes = dateIssues.filter(item => item.level === 'fix');
   const recheck = sectionsToRecheck(draft);
+  const legacy = legacySections(draft, profile.id as ProfileId);
   const ai = aiUseStatus(profile);
-  const summary = reviewSummary(profile.review.criteria, draft, { identityFindings: findings.length, planPhrases: wording.length, summaryIssue, dateIssues: dateFixes.length, recheck: recheck.length, aiPending: !ai.confirmed });
+  const summary = reviewSummary(profile.review.criteria, draft, { identityFindings: findings.length, planPhrases: wording.length, summaryIssue, dateIssues: dateFixes.length, recheck: recheck.length, legacy: legacy.length, aiPending: !ai.confirmed });
   const highFindings = findings.filter(item => item.level === 'high').length;
   const summaryText = summary.attention
     ? `보완이 필요한 항목이 ${summary.attention}개 있습니다. 내려받은 뒤 한글에서 고쳐도 되지만, 아래 항목을 먼저 확인하면 다시 고칠 일이 줄어듭니다.`
@@ -107,16 +109,26 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
             <small id="file-info-note">내려받은 파일의 문서 정보에는 작성자를 넣지 않습니다. 한글에서 저장하면 [파일] → [문서 정보]의 작성자에 한글 사용자 이름이 들어갈 수 있으니 제출 전에 확인해 지워 주세요.</small>
             <div className="review-actions"><button type="button" className="text-button" onClick={() => onSection('report', 'appendix')}>보고서 부록 열기</button></div>
           </li>
-          {[...draft.plan, ...draft.report].some(section => section.edited) && <li id="recheck-check">
+          {legacy.length > 0 && <li id="legacy-check">
+            <div className="review-heading"><strong>이전 버전 안내 문장</strong><span className="warn-chip">보완 필요</span></div>
+            <small>이전 버전에서 만든 초안이라 본문에 작성 안내 문장이 남아 있습니다. 그대로 내려받으면 제출 문서에 안내 문장이 들어갑니다.</small>
+            <ul className="finding-list">{legacy.map(item => <li key={`${item.kind}-${item.id}`}>
+              <span className="warn-chip">{labels[item.kind]}</span>
+              <span className="finding-text">{item.title}{item.edited && <small>직접 편집한 절이라 안내 문장을 직접 지워야 합니다.</small>}</span>
+              <span className="finding-actions"><button type="button" className="text-button" onClick={() => onSection(item.kind, item.id)}>열기</button></span>
+            </li>)}</ul>
+            <div className="review-actions"><button type="button" className="text-button" onClick={onRenewLegacy}>새 문안으로 다시 만들기</button></div>
+          </li>}
+          {[...draft.plan, ...draft.report].some(section => section.edited || section.tableEdited) && <li id="recheck-check">
             <div className="review-heading"><strong>고친 절의 근거 확인</strong><span className={recheck.length ? 'warn-chip' : 'ok-chip'}>{recheck.length ? '보완 필요' : '자동 점검 통과'}</span></div>
             {recheck.length
-              ? <><small>직접 고친 뒤 연구 정보·실행 기록·집계가 바뀐 절입니다. 고친 문장의 숫자와 해석을 새 근거와 비교해 주세요.</small>
+              ? <><small>직접 고친 뒤 연구 정보·실행 기록·집계가 바뀐 절입니다. 고친 문장과 표의 숫자·해석을 새 근거와 비교해 주세요.</small>
                 <ul className="finding-list">{recheck.map(item => <li key={`${item.kind}-${item.id}`}>
                   <span className="warn-chip">{labels[item.kind]}</span>
                   <span className="finding-text">{item.title}</span>
                   <span className="finding-actions"><button type="button" className="text-button" onClick={() => onSection(item.kind, item.id)}>열기</button></span>
                 </li>)}</ul></>
-              : <small>직접 고친 절은 모두 지금 근거로 만든 자동 문안과 같은 근거를 바탕으로 합니다.</small>}
+              : <small>직접 고친 문장과 표는 모두 지금 근거로 만든 자동 문안과 같은 근거를 바탕으로 합니다.</small>}
           </li>}
           {summaryState && <li id="summary-check">
             <div className="review-heading"><strong>요약서 확인</strong><span className={summaryIssue ? 'warn-chip' : 'ok-chip'}>{summaryIssue ? '보완 필요' : '자동 점검 통과'}</span></div>

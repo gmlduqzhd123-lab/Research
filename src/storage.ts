@@ -193,7 +193,8 @@ const optionalText = (value: unknown, keys: string[], max = 200) => record(value
 const isInputs = (value: unknown) => textFields(value, ['title', 'subject', 'grade', 'count', 'baseline', 'goal', 'unit', 'period'])
   && optionalText(value, ['model', 'tasks', 'perTask', 'tool']) && optionalText(value, ['standards', 'terms'], 1000);
 const isReferences = (value: unknown) => value === undefined || (Array.isArray(value) && value.length <= referenceLimit
-  && value.every(item => textFields(item, ['id', 'author', 'year', 'title', 'source', 'note'])));
+  && value.every(item => textFields(item, ['id', 'author', 'year', 'title', 'source', 'note'])
+    && (item.kind === undefined || ['journal', 'book', 'thesis', 'report', 'web'].includes(item.kind))));
 const metricText = ['label', 'unit', 'before', 'beforeN', 'after', 'afterN'];
 const statuses = new Set(['done', 'changed', 'skipped']);
 
@@ -232,7 +233,9 @@ function isSections(value: unknown, ids: string[]) {
     && section.paragraphs.length <= 50 && section.paragraphs.every(shortText) && optionalBoolean(section.missing)
     && optionalBoolean(section.edited) && (section.table === undefined || isTable(section.table))
     && (section.basis === undefined || (typeof section.basis === 'string' && section.basis.length <= 40))
-    && (section.review === undefined || (Array.isArray(section.review) && section.review.length <= 50 && section.review.every(shortText))));
+    && (section.review === undefined || (Array.isArray(section.review) && section.review.length <= 50 && section.review.every(shortText)))
+    && optionalBoolean(section.tableEdited) && (section.tableReview === undefined || isTable(section.tableReview))
+    && [section.reviewBasis, section.tableBasis].every(value => value === undefined || (typeof value === 'string' && value.length <= 40)));
 }
 
 const planIds = ['need', 'question', 'design', 'schedule', 'measure', 'expected'];

@@ -87,6 +87,130 @@ const verified = '2026 전국 요강 확인';
 const finalDraft = '검토용 · 제출 전 원본 서식 및 익명화 대조';
 const criterion = (id: string, title: string, points: number, plan: string, report: string): Criterion => ({ id, title, points, plan, report });
 
+const materials57 = {
+  id: 'materials-national-57-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '전국교육자료전', shortTitle: '전국교육자료전', track: '교육자료 제작 · 초등',
+  edition: '2026년도 제57회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
+  layout: 'kfta',
+  summaryLimit: { pages: 1, figures: true, basis: '양식 8 요약서 A4 단면 1쪽' },
+  aiUse: { rule: '추진요강에 생성형 AI 활용에 관한 조항이 없습니다. 설명서의 표절·모작 판단 기준은 요강을 따릅니다.', basis: '제57회 추진요강 전문 확인 · 2026-12-13' },
+  pageLimit: { kind: 'report', pages: 30, appendix: true, basis: '설명서 30쪽 이내(참고문헌·부록 포함), 초과 시 3점 감점' },
+  requirements: [
+    { label: '설명서·요약서', detail: '양식 7 겉표지, 양식 8 요약서 A4 단면 1쪽. 설명서 30쪽 이내(겉·속표지, 요약서, 목차 제외 / 참고문헌·부록 포함). 초과 3점 감점.' },
+    { label: '한글 편집 규격', detail: '휴먼명조 11pt, 140%, 들여쓰기 10. A4 좌 25mm, 상·하·우 20mm. 양면 컬러, 좌철·제본.' },
+    { label: '전국 출품', detail: '시·도 1등급 작품. 설명서 8부, 요약서와 게시용지 각 1, 실물 1점, HWP 또는 PDF. 겉표지에만 출품자 인적사항 기재.' },
+  ],
+  sources: [
+    { title: '한국교총 제57회 공식 안내', detail: '출품방법·심사기준 및 절차·유의사항', url: kfta('21346'), recorded: '2026-12-06' },
+    { title: '제57회 추진요강 PDF', detail: '6 심사기준, 7 작성방법, 양식 7·8', url: kftaFile('270003395147', '270003395146'), recorded: '2026-12-06' },
+    { title: '한국교총 교육자료요약서 원본', detail: '양식 8 · A4 단면 1쪽', url: kftaFile('270003394815', '270003394813'), recorded: '2026-12-06' },
+  ],
+  review: {
+    title: '전국교육자료전 심사기준 · 100점', citation: '한국교총 제57회 추진요강 6·7, 양식 7·8',
+    criteria: [
+      criterion('purpose', '자료의 적절성', 20, '교육과정과 제작 목적을 연결합니다.', '제작 목적에서 수업과의 연계를 설명합니다.'),
+      criterion('originality', '창의성', 20, '기존 자료와 구별되는 설계를 구상합니다.', '설계·제작 과정에 직접 만든 요소를 표시합니다.'),
+      criterion('production', '완성도', 20, '매체·재료·제작·안전을 고려합니다.', '구성 및 제작에 규격과 사용 편의를 제시합니다.'),
+      criterion('practice', '교육에의 기여도', 20, '수업 적용과 검증을 계획합니다.', '사용 방법과 교육 효과에 실천 근거를 연결합니다.'),
+      criterion('transfer', '일반화 가능성', 20, '제작비·보급 조건을 검토합니다.', '보급 조건과 제작 재현 방법을 설명합니다.'),
+    ],
+  },
+  documents: {
+    planLabel: '교육자료 제작계획서', reportLabel: '교육자료설명서', summaryLabel: '교육자료요약서',
+    plan: ['제작 필요성', '제작 목적과 적용 대상', '주자료·보조자료 설계', '제작과 적용 일정', '현장 적용과 검증 계획', '예상 효과와 보급 계획'],
+    report: ['제작 목적과 적용 대상', '자료의 구성과 제작 방법', '자료의 사용 방법', '교육적 효과', '보급 및 개선 방안', '출처와 부록'],
+    designGuide: '주자료와 보조자료의 자료명·수량·재료·규격·제작비를 확정한다. 직접 만든 부분과 외부 자료의 사용 허락을 기록한다.',
+    actionGuide: '교사와 학생이 자료를 어떻게 사용하는지 설치, 수업 적용, 정리 순으로 남긴다.',
+    evidenceGuide: '실물 또는 화면, 사용 관찰, 교육적 변화와 재제작 비용을 실제 자료로 확인한다.',
+    notes: '제작계획서는 준비용입니다. 설명서 겉표지·요약서의 기명 항목과 작품 사진은 공식 원본에서 완성하세요.',
+  },
+} as const satisfies ContestProfile;
+
+const field70 = {
+  id: 'field-national-70-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '전국현장교육연구대회', shortTitle: '전국현장교육연구대회', track: '교과분과 준비 · 초등',
+  edition: '2026년도 제70회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
+  layout: 'kfta',
+  summaryLimit: { pages: 1, figures: false, basis: '양식 3 요약서 A4 단면 1쪽, 도표 금지' },
+  aiUse: { rule: '추진요강에 생성형 AI 활용에 관한 조항이 없습니다. 보고서의 표절·모작 조건은 요강을 따릅니다.', basis: '제70회 추진요강 전문 확인 · 2026-12-13' },
+  pageLimit: { kind: 'report', pages: 50, appendix: true, basis: '본문과 참고문헌·부록 50쪽 이내, 초과 시 3점 감점' },
+  requirements: [
+    { label: '연구보고서·요약서', detail: '양식 3 요약서 A4 단면 1쪽, 도표 금지. 양식 4 겉표지. 본문과 참고문헌·부록 50쪽 이내(겉·속표지, 요약서, 목차 제외). 초과 3점 감점.' },
+    { label: '한글 편집 규격', detail: '휴먼명조 11pt, 140%, 들여쓰기 10. A4 좌 25mm, 상·하·우 20mm. 양면 컬러, 좌철·제본.' },
+    { label: '출품 경로', detail: '시·도 1·2등급 추천. 전국 보고서는 HWP 또는 PDF. 시·도 1차 계획서는 공식 안내상 5~10쪽 내외 자유 양식, 지역별 세부 기준 확인.' },
+    { label: '발표심사 별도 10점', detail: '현장성 3·진실성 4·일반화 3. 발표 10분, 질의응답 5분.' },
+  ],
+  sources: [
+    { title: '한국교총 제70회 공식 안내', detail: '전국 일정·시도 계획서 안내·심사기준·제출 조건', url: kfta('21344'), recorded: '2026-12-06' },
+    { title: '제70회 추진요강 PDF', detail: '6 심사기준, 7 작성의 주안점, 양식 3·4', url: kftaFile('270003394896', '270003394895'), recorded: '2026-12-06' },
+    { title: '한국교총 요약서·겉표지 원본', detail: '양식 3·4 · 원본 서식 다운로드', url: kftaFile('270003394912', '270003394911'), recorded: '2026-12-06' },
+  ],
+  review: {
+    title: '전국현장교육연구대회 본심사 · 100점', citation: '한국교총 제70회 추진요강 6·7, 양식 3·4',
+    criteria: [
+      criterion('practice', '연구의 현장적용성', 50, '현장 문제와 해결 절차를 연결합니다.', '실천 과정과 다른 학급의 적용 조건을 설명합니다.'),
+      criterion('content', '연구내용', 25, '문제와 근거의 관계를 설명합니다.', '현장 문제 분석과 결과의 논리를 대조합니다.'),
+      criterion('method', '연구방법', 15, '연구 질문에 맞는 자료와 방법을 정합니다.', '도구·수집·분석의 적절성을 확인합니다.'),
+      criterion('theme', '연구주제의 접근성', 10, '해당 회차 대주제와 연구를 연결합니다.', '보고서에서 대주제와의 관계를 설명합니다.'),
+    ],
+  },
+  documents: {
+    planLabel: '현장교육 연구계획서', reportLabel: '현장교육연구보고서', summaryLabel: '연구보고서 요약서',
+    plan: ['현장 문제와 연구 필요성', '대주제와 연구 문제', '연구 대상과 방법', '문제 해결과 중간 점검', '자료 수집·분석 계획', '예상 효과와 활용'],
+    report: ['현장 문제·연구 필요성 및 목적', '연구 대상·기간 및 방법', '문제 해결과 수업 실천', '검증 방법 및 연구 결과', '결론과 현장 적용', '참고문헌 및 부록'],
+    designGuide: '제70회 대주제인 행복한 학생과 존중받는 교사, 미래 학교의 방향에 연구 문제를 연결하고 중간 점검 시점을 정한다.',
+    actionGuide: '문제 해결을 위해 바꾼 수업과 중간 점검 뒤의 조치를 실제 기록으로 남긴다.',
+    evidenceGuide: '질적·양적 자료 중 타당한 방법을 선택하고, 해석과 실제 현장 적용이 가능한 범위를 구분한다.',
+    notes: '계획서는 시·도 제출 준비용이며, 연구보고서 예시의 겉표지·요약서는 원본 양식에서 기명 항목을 완성하세요.',
+  },
+} as const satisfies ContestProfile;
+
+// The 2027 editions come from KFTA's combined guide for both contests (posted 2025-08-20). Its table of
+// contents still says 2026; the body, forms and pledges all say 제71회·제58회. Dates are given by month only.
+const kfta2027 = {
+  title: '2027년도 현장교육연구운동 추진요강', detail: '한국교총 공개자료실 · 제71회 현장교육연구대회(4~17쪽)와 제58회 교육자료전(18~31쪽)',
+  url: 'https://www.kfta.or.kr/usr/wap/downloadFile.do?app=10025&seq=270001680415&fileSn=0&fileKey=NzU0OTI3MDAwMTY4MDQxNC01NTkzMC04MjE0QVBGXzIwMjUwODIwMDE1ODA1OTE1NDEzMA', recorded: '2026-12-14',
+} as const;
+const kftaArchive = { title: '한국교총 공개자료실', detail: '‘2027년도 현장교육연구운동 추진요강’ 게시물(2025-08-20)', url: 'https://www.kfta.or.kr/usr/wap/list.do?app=10025&listAll=Y', recorded: '2026-12-14' } as const;
+const verified2027 = '2027 전국 추진요강 확인';
+
+const field71 = {
+  ...field70,
+  id: 'field-national-71-2027', revision: '2026-12-14', revisionNote: '앱에 처음 기록한 기준',
+  edition: '2027년도 제71회 · 전국 본선', status: verified2027,
+  aiUse: { rule: '추진요강에 생성형 AI 활용에 관한 조항이 없습니다. 보고서의 표절·모작 조건은 요강을 따릅니다.', basis: '2027년도 추진요강 제71회 전문 확인 · 2026-12-14' },
+  requirements: [
+    { label: '연구보고서·요약서', detail: '양식 3 요약서 A4 한 면, 도표 사용 금지. 양식 4 겉표지. 50쪽 이내(겉·속표지, 요약서, 목차 제외 / 참고문헌·부록 포함). 초과 시 3점 감점.' },
+    { label: '한글 편집 규격', detail: '휴먼명조 11pt, 줄 간격 140%, 들여쓰기 10. 상·하·우 여백 20, 좌 25. A4 양면 컬러, 좌철·제본(스프링철·겉표지 코팅 금지).' },
+    { label: '출품 경로와 일정', detail: '시·도 대회 1·2등급 입상작은 반드시 전국 출품. 전국 접수 2027. 3월 초(시·도교총 추천), 예비심사 3월 중, 본심사·발표심사 4월 중. 출품신청서·서약서·요약서·보고서 각 1부와 HWP 또는 PDF 파일. 정확한 날짜는 한국교총 공지 확인.' },
+    { label: '발표심사 별도 10점', detail: '연구내용의 현장성 3·진실성 4·일반화 가능성 3.' },
+  ],
+  sources: [kfta2027, kftaArchive],
+  review: { ...field70.review, citation: '한국교총 2027년도 추진요강 제71회 6·7, 양식 3·4' },
+  documents: {
+    ...field70.documents,
+    designGuide: '제71회 대주제인 ‘교사가 행복한 학교, 함께 성장하는 교육공동체’에 연구 문제를 연결하고, 중간 점검 시점을 정한다.',
+    notes: '계획서는 시·도 제출 준비용(5~10쪽 정도 자유 양식)이며, 연구보고서의 겉표지·요약서는 2027년도 추진요강의 양식 3·4에서 기명 항목을 완성하세요.',
+  },
+} as const satisfies ContestProfile;
+
+const materials58 = {
+  ...materials57,
+  id: 'materials-national-58-2027', revision: '2026-12-14', revisionNote: '앱에 처음 기록한 기준',
+  edition: '2027년도 제58회 · 전국 본선', status: verified2027,
+  aiUse: { rule: '추진요강에 생성형 AI 활용에 관한 조항이 없습니다. 설명서의 표절·모작 판단 기준은 요강을 따릅니다.', basis: '2027년도 추진요강 제58회 전문 확인 · 2026-12-14' },
+  requirements: [
+    { label: '설명서·요약서', detail: '양식 7 겉표지, 양식 8 요약서 A4 1장(단면). 설명서 30쪽 이내(겉·속표지, 요약서, 목차 제외 / 참고문헌·부록 포함). 초과 시 3점 감점.' },
+    { label: '한글 편집 규격', detail: '휴먼명조 11pt, 줄 간격 140%, 들여쓰기 10. 상·하·우 여백 20, 좌 25. A4 양면 컬러, 좌철·제본(스프링철·겉표지 코팅 금지).' },
+    { label: '출품 경로와 일정', detail: '시·도 교육자료전 1등급 입상작만 출품. 전국 설명서 접수 2027. 7월 중, 교육자료 심사 10월 중(실물심사·면접심사). 설명서 8부, 요약서·게시용지 각 1, 출품자료 1점, HWP 또는 PDF. 겉표지에만 인적사항 기재.' },
+    { label: '저작권과 초상권', detail: '타인이 만든 자료는 원제작자 승인과 사용권 서류 첨부. 에듀넷·EBS 자료는 출처 기재. 사진·영상 속 인물의 초상권 동의는 출품자가 미리 확인.' },
+  ],
+  sources: [kfta2027, kftaArchive],
+  review: { ...materials57.review, citation: '한국교총 2027년도 추진요강 제58회 6·7, 양식 7·8' },
+  documents: {
+    ...materials57.documents,
+    notes: '제작계획서는 시·도 교육자료전 준비용입니다(시·도 접수 2026. 12월~2027. 4월). 설명서 겉표지·요약서의 기명 항목과 작품 사진은 2027년도 추진요강의 양식 7·8에서 완성하세요.',
+  },
+} as const satisfies ContestProfile;
+
 const nationalProfiles = [
   {
     id: 'digital-national-20-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '디지털교육연구대회', shortTitle: '디지털교육연구대회', track: '디지털 교수·학습분과 · 초등',
@@ -130,43 +254,8 @@ const nationalProfiles = [
       notes: '연구계획서는 준비용입니다. 연구보고서는 서식 3-1의 구조를 따르는 블라인드 편집본입니다.',
     },
   },
-  {
-    id: 'materials-national-57-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '전국교육자료전', shortTitle: '전국교육자료전', track: '교육자료 제작 · 초등',
-    edition: '2026년도 제57회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
-    layout: 'kfta',
-    summaryLimit: { pages: 1, figures: true, basis: '양식 8 요약서 A4 단면 1쪽' },
-    aiUse: { rule: '추진요강에 생성형 AI 활용에 관한 조항이 없습니다. 설명서의 표절·모작 판단 기준은 요강을 따릅니다.', basis: '제57회 추진요강 전문 확인 · 2026-12-13' },
-    pageLimit: { kind: 'report', pages: 30, appendix: true, basis: '설명서 30쪽 이내(참고문헌·부록 포함), 초과 시 3점 감점' },
-    requirements: [
-      { label: '설명서·요약서', detail: '양식 7 겉표지, 양식 8 요약서 A4 단면 1쪽. 설명서 30쪽 이내(겉·속표지, 요약서, 목차 제외 / 참고문헌·부록 포함). 초과 3점 감점.' },
-      { label: '한글 편집 규격', detail: '휴먼명조 11pt, 140%, 들여쓰기 10. A4 좌 25mm, 상·하·우 20mm. 양면 컬러, 좌철·제본.' },
-      { label: '전국 출품', detail: '시·도 1등급 작품. 설명서 8부, 요약서와 게시용지 각 1, 실물 1점, HWP 또는 PDF. 겉표지에만 출품자 인적사항 기재.' },
-    ],
-    sources: [
-      { title: '한국교총 제57회 공식 안내', detail: '출품방법·심사기준 및 절차·유의사항', url: kfta('21346'), recorded: '2026-12-06' },
-      { title: '제57회 추진요강 PDF', detail: '6 심사기준, 7 작성방법, 양식 7·8', url: kftaFile('270003395147', '270003395146'), recorded: '2026-12-06' },
-      { title: '한국교총 교육자료요약서 원본', detail: '양식 8 · A4 단면 1쪽', url: kftaFile('270003394815', '270003394813'), recorded: '2026-12-06' },
-    ],
-    review: {
-      title: '전국교육자료전 심사기준 · 100점', citation: '한국교총 제57회 추진요강 6·7, 양식 7·8',
-      criteria: [
-        criterion('purpose', '자료의 적절성', 20, '교육과정과 제작 목적을 연결합니다.', '제작 목적에서 수업과의 연계를 설명합니다.'),
-        criterion('originality', '창의성', 20, '기존 자료와 구별되는 설계를 구상합니다.', '설계·제작 과정에 직접 만든 요소를 표시합니다.'),
-        criterion('production', '완성도', 20, '매체·재료·제작·안전을 고려합니다.', '구성 및 제작에 규격과 사용 편의를 제시합니다.'),
-        criterion('practice', '교육에의 기여도', 20, '수업 적용과 검증을 계획합니다.', '사용 방법과 교육 효과에 실천 근거를 연결합니다.'),
-        criterion('transfer', '일반화 가능성', 20, '제작비·보급 조건을 검토합니다.', '보급 조건과 제작 재현 방법을 설명합니다.'),
-      ],
-    },
-    documents: {
-      planLabel: '교육자료 제작계획서', reportLabel: '교육자료설명서', summaryLabel: '교육자료요약서',
-      plan: ['제작 필요성', '제작 목적과 적용 대상', '주자료·보조자료 설계', '제작과 적용 일정', '현장 적용과 검증 계획', '예상 효과와 보급 계획'],
-      report: ['제작 목적과 적용 대상', '자료의 구성과 제작 방법', '자료의 사용 방법', '교육적 효과', '보급 및 개선 방안', '출처와 부록'],
-      designGuide: '주자료와 보조자료의 자료명·수량·재료·규격·제작비를 확정한다. 직접 만든 부분과 외부 자료의 사용 허락을 기록한다.',
-      actionGuide: '교사와 학생이 자료를 어떻게 사용하는지 설치, 수업 적용, 정리 순으로 남긴다.',
-      evidenceGuide: '실물 또는 화면, 사용 관찰, 교육적 변화와 재제작 비용을 실제 자료로 확인한다.',
-      notes: '제작계획서는 준비용입니다. 설명서 겉표지·요약서의 기명 항목과 작품 사진은 공식 원본에서 완성하세요.',
-    },
-  },
+  materials57,
+  materials58,
   {
     id: 'character-national-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '인성교육실천사례연구발표대회', shortTitle: '인성교육실천사례대회', track: '교원 부문 · 초등',
     edition: '2026학년도 · 전국 본선 준비', status: '2026 본선 운영 안내 일부 확인',
@@ -204,43 +293,8 @@ const nationalProfiles = [
       notes: '계획서·요약서는 작성용 초안입니다. 제출 전 2026 본선의 공식 원문과 형식을 대조하세요.',
     },
   },
-  {
-    id: 'field-national-70-2026', revision: '2026-12-07', revisionNote: '앱에 처음 기록한 기준', title: '전국현장교육연구대회', shortTitle: '전국현장교육연구대회', track: '교과분과 준비 · 초등',
-    edition: '2026년도 제70회 · 전국 본선', status: verified, submissionStatus: finalDraft, pending: [],
-    layout: 'kfta',
-    summaryLimit: { pages: 1, figures: false, basis: '양식 3 요약서 A4 단면 1쪽, 도표 금지' },
-    aiUse: { rule: '추진요강에 생성형 AI 활용에 관한 조항이 없습니다. 보고서의 표절·모작 조건은 요강을 따릅니다.', basis: '제70회 추진요강 전문 확인 · 2026-12-13' },
-    pageLimit: { kind: 'report', pages: 50, appendix: true, basis: '본문과 참고문헌·부록 50쪽 이내, 초과 시 3점 감점' },
-    requirements: [
-      { label: '연구보고서·요약서', detail: '양식 3 요약서 A4 단면 1쪽, 도표 금지. 양식 4 겉표지. 본문과 참고문헌·부록 50쪽 이내(겉·속표지, 요약서, 목차 제외). 초과 3점 감점.' },
-      { label: '한글 편집 규격', detail: '휴먼명조 11pt, 140%, 들여쓰기 10. A4 좌 25mm, 상·하·우 20mm. 양면 컬러, 좌철·제본.' },
-      { label: '출품 경로', detail: '시·도 1·2등급 추천. 전국 보고서는 HWP 또는 PDF. 시·도 1차 계획서는 공식 안내상 5~10쪽 내외 자유 양식, 지역별 세부 기준 확인.' },
-      { label: '발표심사 별도 10점', detail: '현장성 3·진실성 4·일반화 3. 발표 10분, 질의응답 5분.' },
-    ],
-    sources: [
-      { title: '한국교총 제70회 공식 안내', detail: '전국 일정·시도 계획서 안내·심사기준·제출 조건', url: kfta('21344'), recorded: '2026-12-06' },
-      { title: '제70회 추진요강 PDF', detail: '6 심사기준, 7 작성의 주안점, 양식 3·4', url: kftaFile('270003394896', '270003394895'), recorded: '2026-12-06' },
-      { title: '한국교총 요약서·겉표지 원본', detail: '양식 3·4 · 원본 서식 다운로드', url: kftaFile('270003394912', '270003394911'), recorded: '2026-12-06' },
-    ],
-    review: {
-      title: '전국현장교육연구대회 본심사 · 100점', citation: '한국교총 제70회 추진요강 6·7, 양식 3·4',
-      criteria: [
-        criterion('practice', '연구의 현장적용성', 50, '현장 문제와 해결 절차를 연결합니다.', '실천 과정과 다른 학급의 적용 조건을 설명합니다.'),
-        criterion('content', '연구내용', 25, '문제와 근거의 관계를 설명합니다.', '현장 문제 분석과 결과의 논리를 대조합니다.'),
-        criterion('method', '연구방법', 15, '연구 질문에 맞는 자료와 방법을 정합니다.', '도구·수집·분석의 적절성을 확인합니다.'),
-        criterion('theme', '연구주제의 접근성', 10, '해당 회차 대주제와 연구를 연결합니다.', '보고서에서 대주제와의 관계를 설명합니다.'),
-      ],
-    },
-    documents: {
-      planLabel: '현장교육 연구계획서', reportLabel: '현장교육연구보고서', summaryLabel: '연구보고서 요약서',
-      plan: ['현장 문제와 연구 필요성', '대주제와 연구 문제', '연구 대상과 방법', '문제 해결과 중간 점검', '자료 수집·분석 계획', '예상 효과와 활용'],
-      report: ['현장 문제·연구 필요성 및 목적', '연구 대상·기간 및 방법', '문제 해결과 수업 실천', '검증 방법 및 연구 결과', '결론과 현장 적용', '참고문헌 및 부록'],
-      designGuide: '제70회 대주제인 행복한 학생과 존중받는 교사, 미래 학교의 방향에 연구 문제를 연결하고 중간 점검 시점을 정한다.',
-      actionGuide: '문제 해결을 위해 바꾼 수업과 중간 점검 뒤의 조치를 실제 기록으로 남긴다.',
-      evidenceGuide: '질적·양적 자료 중 타당한 방법을 선택하고, 해석과 실제 현장 적용이 가능한 범위를 구분한다.',
-      notes: '계획서는 시·도 제출 준비용이며, 연구보고서 예시의 겉표지·요약서는 원본 양식에서 기명 항목을 완성하세요.',
-    },
-  },
+  field70,
+  field71,
 ] as const satisfies readonly ContestProfile[];
 
 export type ProfileId = typeof profile.id | typeof nationalProfiles[number]['id'];
@@ -258,3 +312,6 @@ export function aiUseStatus(item: Pick<ContestProfile, 'aiUse'>) {
     ? { confirmed: true, text: item.aiUse.rule, basis: item.aiUse.basis }
     : { confirmed: false, text: '이 회차 공고에서 생성형 AI 활용 조건을 아직 확인하지 못했습니다. 공고문의 AI 활용·표절·자기 작성 확인 조항을 직접 확인하세요.', basis: '' };
 }
+
+/** The materials contest judges a teaching material, not a lesson study; some inputs and tools differ. */
+export const isMaterialsContest = (id: string) => id.startsWith('materials-national-');
