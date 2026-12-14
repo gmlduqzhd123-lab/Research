@@ -1,4 +1,4 @@
-import { documentLabels, getProfile, type ProfileId } from './competition';
+import { documentLabels, getProfile, isMaterialsContest, type ProfileId } from './competition';
 import { researchTitle, summaryItems, type DataTable, type Draft, type Kind } from './research';
 
 export type Marker = 'STUDIO_KIND' | 'STUDIO_TITLE' | 'STUDIO_META' | 'STUDIO_NOTICE' | 'STUDIO_HEADING' | 'STUDIO_SUBHEAD'
@@ -40,9 +40,9 @@ export function documentOutline(draft: Draft, kind: Kind, id: ProfileId) {
   const summaryLabel = kind === 'report' ? profile.documents?.summaryLabel : undefined;
   if (summaryLabel) {
     if (layout === 'digital') line('STUDIO_META', `출품분과 · 디지털 교수·학습 / 적용교과 · ${draft.inputs.subject.trim()} / 연구대상 · 초등 ${draft.inputs.grade}학년`);
-    if (layout === 'kfta') line('STUDIO_META', `출품 ${id === 'materials-national-57-2026' ? '분야' : '분과'} · ${draft.inputs.subject.trim()} (공식 분류명 확인)`);
+    if (layout === 'kfta') line('STUDIO_META', `출품 ${isMaterialsContest(id) ? '분야' : '분과'} · ${draft.inputs.subject.trim()} (공식 분류명 확인)`);
     if (layout === 'kfta') line('STUDIO_NOTICE', '공식 겉표지에 기명 정보 기입');
-    if (id === 'materials-national-57-2026') line('STUDIO_NOTICE', '고유번호 확인 · 작품 사진 삽입');
+    if (isMaterialsContest(id)) line('STUDIO_NOTICE', '고유번호 확인 · 작품 사진 삽입');
     line('STUDIO_HEADING', summaryLabel, true);
     line('STUDIO_META', title);
     // The same items the app shows in the summary editor: the teacher's text or the automatic text.
@@ -72,6 +72,7 @@ export function documentOutline(draft: Draft, kind: Kind, id: ProfileId) {
       // A paragraph with line breaks becomes several paragraphs; the preview keeps it whole.
       paragraph.split('\n').forEach((part, i) => line('STUDIO_BODY', part || ' ', false, i === 0 ? paragraph : false));
     }
+    if (section.table && section.tableEdited) line('STUDIO_NOTICE', section.tableReview ? '교사 수정 표 · 근거가 바뀜, 숫자와 차시 재확인 필요' : '교사 수정 표 · 근거 직접 확인', false, false);
     if (section.table) blocks.push({ type: 'table', table: section.table });
   });
   return { title, blocks };

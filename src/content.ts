@@ -97,15 +97,27 @@ export function gradeBandNote(grade: string) {
   return '';
 }
 
-export type ToolId = 'rubric' | 'checklist' | 'survey' | 'artifact';
+export type ToolId = 'rubric' | 'checklist' | 'survey' | 'artifact' | 'usage';
 export const toolLabels: Record<ToolId, string> = {
   rubric: '수행 평가 루브릭(3수준)',
   checklist: '관찰 체크리스트',
   survey: '자기 평가 설문(5점 척도)',
   artifact: '산출물 분석틀',
+  usage: '자료 사용 관찰표',
 };
 export const toolIds = Object.keys(toolLabels) as ToolId[];
-export const toolId = (value = ''): ToolId => (toolIds as string[]).includes(value) ? value as ToolId : 'rubric';
+/** The materials contest judges a teaching material, so its default tool observes the material in use. */
+export const defaultTool = (profileId: string): ToolId => profileId.startsWith('materials-national-') ? 'usage' : 'rubric';
+export const toolId = (value = '', fallback: ToolId = 'rubric'): ToolId => (toolIds as string[]).includes(value) ? value as ToolId : fallback;
+
+/** A metric that matches the tool, offered on the evidence step. */
+export const toolMetric: Record<ToolId, { label: string; unit: string; levels: boolean }> = {
+  rubric: { label: '루브릭 상 수준 학생', unit: '명', levels: true },
+  checklist: { label: '목표 행동이 나타난 학생', unit: '명', levels: false },
+  survey: { label: '자기 평가 평균', unit: '점', levels: false },
+  artifact: { label: '분석 기준을 충족한 산출물', unit: '명', levels: true },
+  usage: { label: '스스로 자료를 사용한 학생', unit: '명', levels: false },
+};
 
 /** A starting tool the teacher adapts; rows follow the model's three tasks. */
 export function toolTable(id: ToolId, lessonModel: LessonModel, subject: string): DataTable {
@@ -126,9 +138,17 @@ export function toolTable(id: ToolId, lessonModel: LessonModel, subject: string)
     title: '산출물 분석틀(초안)', headers: ['분석 기준', '확인 방법', '분석 시점', '기록'],
     rows: tasks.map((task, i) => [`${task} 결과물에 목표 행동이 드러나는가`, '같은 기준표로 사전·사후 산출물 비교', i === 0 ? '사전·사후' : `실천 과제 ${i + 1} 직후`, '수준별 인원 집계']),
   };
+  if (id === 'usage') return {
+    title: '자료 사용 관찰표(초안)', headers: ['관찰 항목', '관찰 장면', '기록 방법', '비고'],
+    rows: [
+      ['학생이 안내를 보고 자료 사용 방법을 스스로 따라 하는가', '자료를 처음 쓰는 차시', '○ 스스로 · △ 안내 후 · × 어려움', '익명 번호로 기록'],
+      ['자료를 쓰는 동안 학습 목표와 관련된 행동이 나타나는가', '현장 적용 차시', '○ 나타남 · △ 일부 · × 나타나지 않음', '익명 번호로 기록'],
+      ['자료가 불편하거나 망가진 부분이 있는가', '적용 기간 전체', '장면과 고친 내용 기록', '개선·보급 계획에 반영'],
+    ],
+  };
   return {
     title: '수행 평가 루브릭(초안)', headers: ['평가 요소', '잘함', '보통', '노력 필요'],
-    rows: tasks.map(task => [task, '도움 없이 수행하고 근거를 들어 설명한다.', '수행하지만 근거 설명이 부분적이다.', '안내를 받아 일부를 수행한다.']),
+    rows: tasks.map(task => [task, `‘${task}’ 활동을 도움 없이 해내고, 그렇게 한 이유를 근거를 들어 설명한다.`, `‘${task}’ 활동을 해내지만 이유 설명이 부분적이다.`, `안내를 받아 ‘${task}’ 활동의 일부를 해낸다.`]),
   };
 }
 
@@ -138,6 +158,7 @@ export const toolSentence: Record<ToolId, string> = {
   checklist: '실천 과제마다 아래 항목으로 목표 행동을 관찰하고, 사전·사후 수행 과제의 결과와 함께 비교할 계획이다.',
   survey: '사전·사후에 같은 문항으로 자기 평가를 받고, 수행 과제 결과와 함께 해석할 계획이다. 설문만으로 수행 변화를 판단하지 않는다.',
   artifact: '사전·사후 산출물을 같은 기준으로 분석하고, 기준별로 수준을 판정해 인원을 비교할 계획이다.',
+  usage: '현장 적용 차시마다 아래 항목으로 자료를 쓰는 장면을 관찰하고, 적용 전후 수행 과제 결과와 함께 자료의 효과를 확인할 계획이다.',
 };
 
 /**

@@ -2,12 +2,15 @@ import { expect, type Download, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 
-export async function startContest(page: Page, title: string) {
+/** Opens a contest from the picker; without an edition, the 2026 card of a contest that has two. */
+export async function startContest(page: Page, title: string, edition = '2026') {
   await page.goto('./');
   await expect(page.locator('#contest-picker')).toBeVisible();
-  await page.locator('.contest-card', { hasText: title }).click();
+  await contestCard(page, title, edition).click();
   await expect(page.locator('.contest-name strong')).toHaveText(title);
 }
+
+export const contestCard = (page: Page, title: string, edition = '2026') => page.locator('.contest-card', { hasText: title }).filter({ hasText: edition });
 
 export async function makeExampleDraft(page: Page) {
   await page.getByRole('button', { name: '예시 불러오기' }).click();

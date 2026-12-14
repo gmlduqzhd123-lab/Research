@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { download, goToStep, makeExampleDraft, readDocx, readHwpx, recordEvidence, startContest, storedProjects } from './helpers';
+import { contestCard, download, goToStep, makeExampleDraft, readDocx, readHwpx, recordEvidence, startContest, storedProjects } from './helpers';
 
 const contests = [
   { id: 'jeonnam', title: '수업혁신사례연구대회', plan: '연구계획서', report: '연구보고서', practice: '실제 수업 운영' },
@@ -306,7 +306,7 @@ test('한 대회에서 프로젝트를 여러 개 만들고, 이름을 바꾸고
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: '대회 변경' }).click();
-  await expect(page.locator('.contest-card', { hasText: '전국교육자료전' })).toContainText('프로젝트 2개');
+  await expect(contestCard(page, '전국교육자료전')).toContainText('프로젝트 2개');
 });
 
 test('요약서를 앱에서 고치면 한글 파일과 미리보기에 그대로 들어가고, 초안을 다시 만들어도 남는다', async ({ page }) => {
@@ -343,7 +343,7 @@ test('모든 대회의 프로젝트를 한 파일로 백업해 다른 브라우�
   await page.locator('#document-content').fill('디지털 대회 교사 문장');
   await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
   await page.getByRole('button', { name: '대회 변경' }).click();
-  await page.locator('.contest-card', { hasText: '전국현장교육연구대회' }).click();
+  await contestCard(page, '전국현장교육연구대회').click();
   await expect(page.locator('.contest-name strong')).toHaveText('전국현장교육연구대회');
   await page.getByRole('button', { name: '예시 불러오기' }).click();
   await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
@@ -364,8 +364,8 @@ test('모든 대회의 프로젝트를 한 파일로 백업해 다른 브라우�
   await expect(other.getByText('전체 백업에서 프로젝트 2개를 추가했습니다.', { exact: false })).toBeVisible();
   await expect(other.getByLabel('교과·영역')).not.toHaveValue('');
   await other.getByRole('button', { name: '대회 변경' }).click();
-  await expect(other.locator('.contest-card', { hasText: '디지털교육연구대회' })).toContainText('초안 있음');
-  await other.locator('.contest-card', { hasText: '디지털교육연구대회' }).click();
+  await expect(contestCard(other, '디지털교육연구대회')).toContainText('초안 있음');
+  await contestCard(other, '디지털교육연구대회').click();
   await expect(other.locator('#document-content')).toHaveValue('디지털 대회 교사 문장');
 
   // Loading the same file again adds nothing.
@@ -523,4 +523,150 @@ test('실행 기록까지 채운 예시와 참고문헌으로 보고서의 결�
   expect(report.preview).toContain('홍가상 (2024)');
   expect(report.preview).toContain('상 6명 · 중 10명 · 하 8명');
   expect(report.preview).toContain('참여 23명');
+});
+
+test('계획서 표를 직접 고치면 실행 기록의 계획 차시가 따라가고, 초안을 다시 만들어도 고친 표가 남는다', async ({ page }) => {
+  await startContest(page, '수업혁신사례연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /실행·근거/);
+  await page.getByRole('button', { name: '+ 기록 추가' }).click();
+  await page.locator('#lesson-0-planned').selectOption('2차시 근거 찾기');
+
+  await goToStep(page, /초안 편집/);
+  const outline = page.locator('nav[aria-label$="목차"]');
+  await outline.getByRole('button', { name: /^4/ }).click();
+  await page.getByRole('button', { name: '표 고치기' }).click();
+  await page.locator('#table-cell-1-1').fill('근거 고르기 활동');
+  await page.getByRole('button', { name: '+ 행 추가' }).click();
+  await page.locator('#table-cell-4-0').fill('5차시');
+  await page.locator('#table-cell-4-1').fill('발표와 나눔');
+  await page.getByRole('button', { name: '5행 삭제' }).click();
+  await page.getByRole('button', { name: '표 저장' }).click();
+  const workspace = page.locator('.draft-workspace');
+  await expect(workspace.locator('table')).toContainText('근거 고르기 활동');
+  await expect(workspace.locator('.section-heading')).toContainText('표 직접 수정');
+
+  await goToStep(page, /실행·근거/);
+  await expect(page.locator('#lesson-0-planned')).toHaveValue('2차시 근거 고르기 활동');
+  await expect(page.locator('#stale-lessons')).toHaveCount(0);
+
+  await goToStep(page, /연구 정보/);
+  await page.getByRole('button', { name: /초안 만들기/ }).click();
+  await outline.getByRole('button', { name: /^4/ }).click();
+  await expect(workspace.locator('table')).toContainText('근거 고르기 활동');
+
+  await goToStep(page, /점검·출력/);
+  const plan = await readHwpx(page, await download(page, () => page.getByRole('button', { name: '연구계획서 다운로드' }).click()));
+  expect(plan.preview).toContain('근거 고르기 활동');
+
+  await goToStep(page, /초안 편집/);
+  await page.getByRole('button', { name: '자동 표로 되돌리기' }).click();
+  await page.locator('dialog').getByRole('button', { name: '되돌리기' }).click();
+  await expect(workspace.locator('table')).toContainText('근거 찾기');
+  await expect(page.getByText('선택한 절을 자동 표로 되돌렸습니다.')).toBeVisible();
+  await page.getByRole('button', { name: '실행 취소' }).click();
+  await expect(workspace.locator('table')).toContainText('근거 고르기 활동');
+});
+
+test('계획을 바꿔 차시 이름이 달라지면 실행 기록을 새 차시에 연결할지 묻는다', async ({ page }) => {
+  await startContest(page, '수업혁신사례연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /실행·근거/);
+  await page.getByRole('button', { name: '+ 기록 추가' }).click();
+  await expect(page.locator('#lesson-0-planned')).toHaveValue('1차시 출발점 확인');
+  await page.locator('#lesson-0-activity').fill('가상 출발점 확인 활동');
+
+  await goToStep(page, /연구 정보/);
+  await page.getByText('수업 설계: 수업 모형·실천 과제·검사 도구').click();
+  await page.getByLabel('실천 과제 수').selectOption('2');
+  await page.getByRole('button', { name: /초안 만들기/ }).click();
+  const dialog = page.locator('dialog');
+  await expect(dialog).toContainText('실행 기록의 계획 차시를 새 계획에 연결할까요?');
+  await expect(dialog).toContainText('1차시 출발점 확인 → 사전 출발점 확인');
+  await dialog.getByRole('button', { name: '새 차시에 연결' }).click();
+  await expect(page.locator('.announcements')).toContainText('실행 기록 1개 차시를 새 계획에 연결했습니다.');
+  await goToStep(page, /실행·근거/);
+  await expect(page.locator('#lesson-0-planned')).toHaveValue('사전 출발점 확인');
+
+  await goToStep(page, /연구 정보/);
+  await page.getByLabel('실천 과제 수').selectOption('');
+  await page.getByRole('button', { name: /초안 만들기/ }).click();
+  await dialog.getByRole('button', { name: '그대로 두기' }).click();
+  await expect(page.locator('#document-content')).toBeVisible();
+  await goToStep(page, /실행·근거/);
+  await expect(page.locator('#stale-lessons')).toContainText('기록 1의 계획 차시(사전 출발점 확인)가 지금 계획에 없습니다.');
+});
+
+test('이전 버전에서 만든 초안의 안내 문장을 찾아 새 문안으로 바꾼다', async ({ page }) => {
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await expect(page.locator('#legacy-note')).toHaveCount(0);
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  const backup = JSON.parse((await download(page, () => page.getByRole('button', { name: '백업 다운로드' }).click())).toString('utf8'));
+  backup.draft.plan[3].paragraphs.push('아래 표의 세부 내용은 실제 일정에 맞춰 채운다.');
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  await page.locator('dialog').getByRole('button', { name: '불러오기' }).click();
+  await expect(page.locator('#legacy-note')).toContainText('현장교육 연구계획서 문제 해결과 중간 점검');
+
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#legacy-check')).toContainText('이전 버전 안내 문장');
+  await page.locator('#legacy-check').getByRole('button', { name: '새 문안으로 다시 만들기' }).click();
+  await page.locator('dialog').getByRole('button', { name: '새 문안으로 다시 만들기' }).click();
+  await expect(page.locator('.announcements')).toContainText('새 문안으로 다시 만들었습니다.');
+  await expect(page.locator('#legacy-note')).toHaveCount(0);
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('#legacy-check')).toHaveCount(0);
+});
+
+test('2027 전국교육자료전은 제작 단계 일정과 자료 사용 관찰표를 쓰고, 2027 현장교육연구대회는 새 대주제를 안내한다', async ({ page }) => {
+  await startContest(page, '전국교육자료전', '2027');
+  await expect(page.locator('.contest-edition')).toContainText('2027년도 제58회');
+  await page.getByRole('button', { name: '예시 불러오기' }).click();
+  await page.getByText('수업 설계: 수업 모형·실천 과제·검사 도구').click();
+  await expect(page.getByLabel('실천 과제 수')).toHaveCount(0);
+  await expect(page.locator('#materials-plan-note')).toBeVisible();
+  await expect(page.getByLabel('검사 도구')).toHaveValue('usage');
+  await page.locator('#contest-details summary').click();
+  await expect(page.locator('#contest-details')).toContainText('2027년도 현장교육연구운동 추진요강');
+  await expect(page.locator('#contest-details')).toContainText('전국 설명서 접수 2027. 7월 중');
+  await page.getByRole('button', { name: /초안 만들기/ }).click();
+  const outline = page.locator('nav[aria-label$="목차"]');
+  await outline.getByRole('button', { name: /^5/ }).click();
+  await expect(page.locator('.draft-workspace table')).toContainText('자료 사용 관찰표(초안)');
+  await goToStep(page, /실행·근거/);
+  await page.locator('#add-tool-metric').click();
+  await expect(page.locator('#metric-0-label')).toHaveValue('스스로 자료를 사용한 학생');
+  await expect(page.locator('#metric-0-beforeN')).toHaveValue('24');
+
+  await page.getByRole('button', { name: '대회 변경' }).click();
+  await contestCard(page, '전국현장교육연구대회', '2027').click();
+  await expect(page.locator('.contest-edition')).toContainText('2027년도 제71회');
+  await makeExampleDraft(page);
+  await page.locator('nav[aria-label$="목차"]').getByRole('button', { name: /^3/ }).click();
+  await page.getByText('작성 도움말').click();
+  await expect(page.locator('.writing-help')).toContainText('교사가 행복한 학교, 함께 성장하는 교육공동체');
+  await goToStep(page, /점검·출력/);
+  const report = await readHwpx(page, await download(page, () => page.getByRole('button', { name: '현장교육연구보고서 다운로드' }).click()));
+  expect(report.preview).toContain('2027년도 제71회 · 전국 본선');
+});
+
+test('참고문헌을 지워도 되돌릴 수 있고, 자료 종류에 맞는 입력 예를 보여 준다', async ({ page }) => {
+  await startContest(page, '디지털교육연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /실행·근거/);
+  await page.getByRole('button', { name: '+ 문헌 추가' }).click();
+  await page.getByLabel('자료 종류').selectOption('thesis');
+  await expect(page.locator('#reference-0-source')).toHaveAttribute('placeholder', /석사학위논문/);
+  await page.locator('#reference-0-author').fill('홍가상');
+  await page.getByRole('button', { name: '문헌 1 삭제' }).click();
+  await expect(page.locator('.undo-toast')).toContainText('문헌 1을 삭제했습니다.');
+  await page.locator('.undo-toast').getByRole('button', { name: '되돌리기' }).click();
+  await expect(page.locator('#reference-0-author')).toHaveValue('홍가상');
+  await expect(page.getByLabel('자료 종류')).toHaveValue('thesis');
+
+  await page.locator('#add-tool-metric').click();
+  await expect(page.locator('#metric-0-label')).toHaveValue('루브릭 상 수준 학생');
+  await expect(page.locator('#metric-0-unit')).toHaveValue('명');
+  await expect(page.locator('#metric-0-afterN')).toHaveValue('24');
 });

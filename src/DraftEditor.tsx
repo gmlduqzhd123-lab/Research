@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { changedSections, summaryCheck, pageEstimate, sectionDiffs, historyLimit, type DraftVersion, commonReviewStatuses, criteriaForSection, missingGuides, researchFieldLabels, inputDisplay, researchTitle, reviewDone, sectionLinks, summarizeMetric, textLength, type Draft, type Kind, type Section } from './research';
+import { tableRowLimit, changedSections, summaryCheck, pageEstimate, sectionDiffs, historyLimit, type DraftVersion, commonReviewStatuses, criteriaForSection, missingGuides, researchFieldLabels, inputDisplay, researchTitle, reviewDone, sectionLinks, summarizeMetric, textLength, type DataTable, type Draft, type Kind, type Section } from './research';
 import type { sectionComments } from './review';
 import { documentLabels, type ContestProfile, type ProfileId } from './competition';
 import { sectionHelp } from './content';
@@ -32,9 +32,36 @@ function WritingHelp({ profile, sectionId }: { profile: ContestProfile; sectionI
   </details>;
 }
 
-export function DocumentTable({ table }: { table: NonNullable<Section['table']> }) {
-  return <div className="table-scroll"><table><caption>{table.title}</caption><thead><tr>{table.headers.map((header, i) => <th key={i} scope="col">{header}</th>)}</tr></thead>
+export function DocumentTable({ table, label = '표' }: { table: NonNullable<Section['table']>; label?: string }) {
+  // Wide tables scroll sideways, so keyboard users can reach the region to scroll it.
+  return <div className="table-scroll" tabIndex={0} role="region" aria-label={`${label}: ${table.title}`}><table><caption>{table.title}</caption><thead><tr>{table.headers.map((header, i) => <th key={i} scope="col">{header}</th>)}</tr></thead>
     <tbody>{table.rows.map((cells, r) => <tr key={r}>{cells.map((cell, i) => <td key={i}>{cell}</td>)}</tr>)}</tbody></table></div>;
+}
+
+type Row = DataTable['rows'][number];
+
+/** Cell-by-cell editor for a section's table; the four columns stay as the format requires. */
+function TableEditor({ table, onSave, onCancel }: { table: DataTable; onSave: (table: DataTable) => void; onCancel: () => void }) {
+  const [title, setTitle] = useState(table.title);
+  const [rows, setRows] = useState<Row[]>(() => table.rows.map(row => [...row] as Row));
+  const setCell = (r: number, c: number, value: string) => setRows(current => current.map((row, i) => i === r ? row.map((cell, j) => j === c ? value : cell) as Row : row));
+  const changed = title !== table.title || JSON.stringify(rows) !== JSON.stringify(table.rows);
+  return <div className="table-editor" role="group" aria-labelledby="table-editor-heading">
+    <h4 id="table-editor-heading">표 고치기</h4>
+    <p className="field-hint">칸을 고치고 저장하면, 초안을 다시 만들어도 고친 표가 유지됩니다. 실행 기록이 바뀌어 자동 표가 달라지면 비교해 확인하도록 알려 줍니다.</p>
+    <label htmlFor="table-title">표 제목</label>
+    <input id="table-title" value={title} maxLength={200} onChange={event => setTitle(event.target.value)} />
+    <div className="table-scroll"><table className="table-edit-grid"><thead><tr>{table.headers.map((header, i) => <th key={i} scope="col">{header}</th>)}<th scope="col"><span className="sr-only">행 삭제</span></th></tr></thead>
+      <tbody>{rows.map((row, r) => <tr key={r}>{row.map((cell, c) => <td key={c}>
+        <textarea id={`table-cell-${r}-${c}`} rows={2} maxLength={1000} value={cell} aria-label={`${r + 1}행 ${table.headers[c] || `${c + 1}열`}`} onChange={event => setCell(r, c, event.target.value)} />
+      </td>)}<td><button type="button" className="text-button danger-text" aria-label={`${r + 1}행 삭제`} onClick={() => setRows(current => current.filter((_, i) => i !== r))}>삭제</button></td></tr>)}</tbody></table></div>
+    <div className="table-editor-actions">
+      <button type="button" className="text-button" disabled={rows.length >= tableRowLimit} onClick={() => setRows(current => [...current, ['', '', '', '']])}>+ 행 추가</button>
+      <span>{rows.length}행 / 최대 {tableRowLimit}행</span>
+      <button type="button" className="button light" onClick={onCancel}>취소</button>
+      <button type="button" className="button primary" disabled={!changed || !title.trim()} onClick={() => onSave({ ...table, title: title.trim(), rows })}>표 저장</button>
+    </div>
+  </div>;
 }
 
 function AutoTextarea({ value, onChange, ...props }: { id: string; value: string; maxLength: number; onChange: (value: string) => void; 'aria-describedby'?: string }) {
@@ -130,13 +157,15 @@ export function VersionPanel({ draft, history, kindNames, onRestore, onClose }: 
 
 type SectionComment = ReturnType<typeof sectionComments>[number];
 
-export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onConfirmReview, comments, onResolveComment, onSetup, onEvidence }: {
+export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onConfirmReview, onEditTable, onRevertTable, onTakeReviewTable, legacy, onRenewLegacy, comments, onResolveComment, onSetup, onEvidence }: {
   profile: ContestProfile;
   historyCount: number; onHistory: () => void;
   summaryOpen: boolean; onSummary: () => void; onSummaryEdit: (index: number, value: string | null) => void;
   draft: Draft; kind: Kind; sectionId: string;
   onKind: (kind: Kind) => void; onSelect: (id: string) => void;
   onEdit: (sectionId: string, value: string) => void; onRevert: (sectionId: string) => void; onConfirmReview: (sectionId: string) => void;
+  onEditTable: (sectionId: string, table: DataTable) => void; onRevertTable: (sectionId: string) => void; onTakeReviewTable: (sectionId: string) => void;
+  legacy: readonly { kind: Kind; id: string; title: string; edited: boolean }[]; onRenewLegacy: () => void;
   comments: (sectionId: string) => SectionComment[]; onResolveComment: (reviewId: string, index: number, resolved: boolean) => void;
   onSetup: () => void; onEvidence: () => void;
 }) {
@@ -148,15 +177,22 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
   const pages = pageEstimate(profile, draft);
   const summary = summaryCheck(draft, profile.id as ProfileId);
   const summaryLabel = profile.documents?.summaryLabel;
+  const [tableOpen, setTableOpen] = useState('');
+  const editingTable = tableOpen === `${kind}-${section.id}` && section.table;
+  const recheck = (item: Section) => Boolean(item.review || item.tableReview);
   return <section className="surface draft-workspace">
     <div className="card-heading"><h2>{researchTitle(draft.inputs)}</h2><button type="button" className="button light" onClick={onHistory}>버전 기록 {historyCount}</button></div>
     <div className="kind-switch" aria-label="문서 종류">{(['plan', 'report'] as const).map(value => <button key={value} type="button" aria-pressed={!summaryOpen && value === kind} onClick={() => onKind(value)}>{kindLabels[value]}</button>)}
       {summary && summaryLabel && <button type="button" aria-pressed={summaryOpen} onClick={onSummary}>요약서</button>}</div>
+    {legacy.length > 0 && <div className="inline-note alert-note legacy-note" id="legacy-note">
+      이전 버전에서 만든 초안이라 본문에 작성 안내 문장이 남아 있습니다({legacy.map(item => `${kindLabels[item.kind]} ${item.title}`).join(', ')}). 안내는 이제 각 절의 ‘작성 도움말’에 있습니다.
+      <span className="reminder-actions"><button type="button" className="text-button" onClick={onRenewLegacy}>새 문안으로 다시 만들기</button></span>
+    </div>}
     {summaryOpen && summary && summaryLabel ? <SummaryEditor label={summaryLabel} check={summary} onEdit={onSummaryEdit} /> : <>
     <div className="mobile-outline">
       <label htmlFor="current-section">현재 절</label>
       <select id="current-section" value={section.id} onChange={event => onSelect(event.target.value)}>
-        {sections.map((item, i) => <option value={item.id} key={item.id}>{i + 1}. {item.title}{item.missing ? ' · 보완 필요' : ''}{item.review ? ' · 근거 재확인' : item.edited ? ' · 직접 편집' : ''}</option>)}
+        {sections.map((item, i) => <option value={item.id} key={item.id}>{i + 1}. {item.title}{item.missing ? ' · 보완 필요' : ''}{recheck(item) ? ' · 근거 재확인' : item.edited || item.tableEdited ? ' · 직접 편집' : ''}</option>)}
       </select>
       <div className="section-pagination">
         <button type="button" className="text-button" disabled={activeIndex === 0} onClick={() => onSelect(sections[activeIndex - 1].id)}><span aria-hidden="true">‹ </span>이전 절</button>
@@ -167,15 +203,15 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
       <nav className="outline" aria-label={`${kindLabels[kind]} 목차`}><h3>목차{missingCount > 0 && <span> · 보완 {missingCount}</span>}</h3>
         {sections.map((item, i) => <button type="button" key={item.id} aria-current={item.id === section.id ? 'true' : undefined} onClick={() => onSelect(item.id)}>
           <span>{i + 1}</span><span>{item.title}</span>
-          <span className="outline-marks">{item.review && <i className="outline-recheck" aria-label="근거 재확인 필요" title="근거 재확인 필요">!</i>}{item.edited && <i className="outline-edit" aria-label="직접 편집함" title="직접 편집함">✎</i>}{item.missing && <i className="outline-dot" aria-label="보완 필요" title="보완 필요" />}</span>
+          <span className="outline-marks">{recheck(item) && <i className="outline-recheck" aria-label="근거 재확인 필요" title="근거 재확인 필요">!</i>}{(item.edited || item.tableEdited) && <i className="outline-edit" aria-label="직접 편집함" title="직접 편집함">✎</i>}{item.missing && <i className="outline-dot" aria-label="보완 필요" title="보완 필요" />}</span>
         </button>)}
-        <p className="outline-legend"><span><i className="outline-dot" aria-hidden="true" /> 보완 필요</span><span><i className="outline-edit" aria-hidden="true">✎</i> 직접 편집</span>{sections.some(item => item.review) && <span><i className="outline-recheck" aria-hidden="true">!</i> 근거 재확인</span>}</p>
+        <p className="outline-legend"><span><i className="outline-dot" aria-hidden="true" /> 보완 필요</span><span><i className="outline-edit" aria-hidden="true">✎</i> 직접 편집</span>{sections.some(recheck) && <span><i className="outline-recheck" aria-hidden="true">!</i> 근거 재확인</span>}</p>
       </nav>
       <article className="editor-pane">
-        <div className="section-heading"><h3 id="editor-section" tabIndex={-1}>{activeIndex + 1}. {section.title}</h3>{section.missing && <span className="warn-chip">보완 필요</span>}{section.edited && <span className="status-pill">직접 편집</span>}{section.review && <span className="warn-chip">근거 재확인</span>}</div>
+        <div className="section-heading"><h3 id="editor-section" tabIndex={-1}>{activeIndex + 1}. {section.title}</h3>{section.missing && <span className="warn-chip">보완 필요</span>}{section.edited && <span className="status-pill">직접 편집</span>}{section.tableEdited && <span className="status-pill">표 직접 수정</span>}{recheck(section) && <span className="warn-chip">근거 재확인</span>}</div>
         {section.review && <div className="recheck-box" id="recheck-box" role="region" aria-labelledby="recheck-heading">
           <h4 id="recheck-heading">이 절을 고친 뒤 근거가 바뀌었습니다</h4>
-          <p>연구 정보·실행 기록·집계가 바뀌어 자동 문안이 달라졌습니다. 고친 문장에 있는 숫자와 해석이 지금 근거와 맞는지 확인하세요. 표는 이미 새 근거로 바뀌었습니다.</p>
+          <p>연구 정보·실행 기록·집계가 바뀌어 자동 문안이 달라졌습니다. 고친 문장에 있는 숫자와 해석이 지금 근거와 맞는지 확인하세요. {section.tableEdited ? '직접 고친 표는 그대로 두었습니다.' : '표는 이미 새 근거로 바뀌었습니다.'}</p>
           <div className="recheck-compare">
             <div><h5>고친 문장(지금 문서)</h5>{section.paragraphs.map((paragraph, i) => <p key={i}>{paragraph}</p>)}</div>
             <div><h5>새 근거로 만든 자동 문안</h5>{section.review.map((paragraph, i) => <p key={i}>{paragraph}</p>)}</div>
@@ -185,11 +221,31 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
             <button type="button" className="text-button" onClick={() => onRevert(section.id)}>자동 문안으로 바꾸기</button>
           </div>
         </div>}
+        {section.tableReview && <div className="recheck-box" id="table-recheck-box" role="region" aria-labelledby="table-recheck-heading">
+          <h4 id="table-recheck-heading">표를 고친 뒤 근거가 바뀌었습니다</h4>
+          <p>{section.tableReview.rows.length ? '실행 기록이나 집계가 바뀌어 자동 표가 달라졌습니다. 고친 표의 숫자와 차시가 지금 근거와 맞는지 비교해 주세요.' : '이 표를 만든 근거가 지금은 없습니다. 고친 표를 계속 쓸지 확인해 주세요.'}</p>
+          <div className="recheck-compare">
+            <div><h5>고친 표(지금 문서)</h5>{section.table && <DocumentTable table={section.table} label="고친 표" />}</div>
+            <div><h5>새 근거로 만든 자동 표</h5>{section.tableReview.rows.length ? <DocumentTable table={section.tableReview} label="새 자동 표" /> : <p>자동 표 없음</p>}</div>
+          </div>
+          <div className="recheck-actions">
+            <button type="button" className="button light" onClick={() => onConfirmReview(section.id)}>확인했음 · 고친 표 유지</button>
+            <button type="button" className="text-button" onClick={() => onTakeReviewTable(section.id)}>{section.tableReview.rows.length ? '자동 표로 바꾸기' : '표 빼기'}</button>
+          </div>
+        </div>}
         <label className="sr-only" htmlFor="document-content">{section.title} 본문</label>
         <AutoTextarea id="document-content" maxLength={3200} value={section.paragraphs.join('\n\n')} aria-describedby="section-count" onChange={value => onEdit(section.id, value)} />
         <p className="editor-meta" id="section-count">이 절 {textLength(section.paragraphs).toLocaleString('ko-KR')}자 · {kindLabels[kind]} 본문 {sections.reduce((sum, item) => sum + textLength(item.paragraphs), 0).toLocaleString('ko-KR')}자 <span>(공백·표 제외)</span>
           {pages?.kind === kind && <> · <span className={pages.estimate > pages.pages ? 'over-limit' : undefined}>약 {pages.estimate}쪽 / {pages.pages}쪽 이내</span> <span>(11pt·줄 간격 140% 추정)</span></>}</p>
-        {section.table && <DocumentTable table={section.table} />}
+        {editingTable ? <TableEditor key={`${kind}-${section.id}`} table={editingTable} onCancel={() => setTableOpen('')} onSave={table => { onEditTable(section.id, table); setTableOpen(''); }} />
+          : section.table && <>
+            <DocumentTable table={section.table} />
+            <div className="editor-actions table-actions">
+              <span>{section.tableEdited ? '직접 고친 표입니다.' : '자동으로 만든 표입니다.'}</span>
+              <button type="button" className="text-button" onClick={() => setTableOpen(`${kind}-${section.id}`)}>표 고치기</button>
+              {section.tableEdited && <button type="button" className="text-button" onClick={() => onRevertTable(section.id)}>자동 표로 되돌리기</button>}
+            </div>
+          </>}
         {(() => {
           const list = comments(section.id);
           if (!list.length) return null;

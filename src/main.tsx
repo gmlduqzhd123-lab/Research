@@ -13,11 +13,12 @@ import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { PrintPreview } from './PrintPreview';
-import { markStat, statsSummary, researchTitle, acceptReview, sectionBasis, contestProgress, projectProgress, carryEdits, changedFields, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, localDraftProvider, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { markStat, statsSummary, researchTitle, acceptReview, sectionBasis, contestProgress, projectProgress, changedFields, regenerate, relinkLessons, automaticSection, tableBasis, legacySections, type DataTable, type Draft, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { activeProjectPreference, allBackupPreference, backupPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
 import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
 import { defaultSlot, deleteProject, isBlankProject, listAllProjects, listProjects, makeFullBackup, newSlot, parseBackup, parseFullBackup, planRestore, projectLimit, putProject, saveProject, type SavedProject } from './storage';
+import { defaultTool, toolId } from './content';
 import './styles.css';
 
 const steps = [
@@ -242,7 +243,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     navigate('evidence', focused ? `lesson-${project.evidence.lessons.indexOf(focused)}-${field}` : 'add-lesson');
   }
 
-  function generate(event: FormEvent<HTMLFormElement>) {
+  async function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const newErrors = validateResearch(project.inputs);
     setErrors(newErrors);
@@ -251,18 +252,28 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       setNotice('필수 입력을 확인해 주세요.');
       return;
     }
-    const generated = localDraftProvider.generate(project.inputs, project.evidence, profileId);
+    let evidence = project.evidence;
+    let generated = regenerate(project.inputs, evidence, profileId, project.draft);
+    let relinked = 0;
     if (project.draft) {
-      generated.plan = carryEdits(generated.plan, project.draft.plan);
-      generated.report = carryEdits(generated.report, project.draft.report);
-      if (project.draft.summary) generated.summary = project.draft.summary;
+      // A new plan can rename or renumber lessons that the execution records point at.
+      const relink = relinkLessons(evidence.lessons, plannedLessons(project.draft.plan), plannedLessons(generated.plan));
+      if (relink.moves.length && await ask({
+        title: '실행 기록의 계획 차시를 새 계획에 연결할까요?',
+        message: `새 계획에서 차시 이름이 바뀌었습니다.\n${relink.moves.slice(0, 6).map(move => `· ${move.from} → ${move.to}`).join('\n')}${relink.moves.length > 6 ? `\n· 외 ${relink.moves.length - 6}개` : ''}\n그대로 두면 실행·근거 단계에서 직접 다시 고를 수 있습니다.`,
+        confirmLabel: '새 차시에 연결', cancelLabel: '그대로 두기',
+      })) {
+        evidence = { ...evidence, lessons: relink.lessons };
+        generated = regenerate(project.inputs, evidence, profileId, project.draft);
+        relinked = relink.moves.length;
+      }
     }
-    setProject(current => markStat({ ...replaceDraft(current, generated, '초안 다시 만들기 전'), profileRevision: profile.revision }, 'firstDraftAt'));
+    setProject(current => markStat({ ...replaceDraft({ ...current, evidence }, generated, '초안 다시 만들기 전'), profileRevision: profile.revision }, 'firstDraftAt'));
     setEvidenceConfirmation('');
     setKind('plan');
     setSectionId('');
     navigate('draft');
-    setNotice(`${labels.plan}·${labels.report} 초안을 만들었습니다.`);
+    setNotice(`${labels.plan}·${labels.report} 초안을 만들었습니다.${relinked ? ` 실행 기록 ${relinked}개 차시를 새 계획에 연결했습니다.` : ''}`);
   }
 
   function setInput(key: keyof Research, value: string) {
@@ -292,8 +303,80 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     setProject(current => current.draft ? {
       ...current,
       // The first edit remembers which automatic content it started from, so later evidence changes can be flagged.
-      draft: { ...current.draft, [kind]: current.draft[kind].map(item => item.id === section ? { ...item, paragraphs, edited: true, basis: item.edited ? item.basis : sectionBasis(item) } : item) },
+      draft: { ...current.draft, [kind]: current.draft[kind].map(item => item.id === section ? { ...item, paragraphs, edited: true, basis: item.edited ? item.basis : firstBasis(current.draft!, item) } : item) },
     } : current);
+  }
+
+  /** The automatic content a first edit starts from; a table the teacher changed is not part of it. */
+  function firstBasis(draft: Draft, item: Section) {
+    if (!item.tableEdited) return sectionBasis(item);
+    return sectionBasis({ paragraphs: item.paragraphs, table: automaticSection(draft, kind, item.id, profileId)?.table });
+  }
+
+  function editTable(section: string, table: DataTable) {
+    setUndo(null);
+    setProject(current => {
+      if (!current.draft) return current;
+      const plan = kind === 'plan' ? current.draft.plan : null;
+      const sections = current.draft[kind].map(item => item.id === section
+        ? { ...item, table, tableEdited: true, tableBasis: item.tableEdited ? item.tableBasis : tableBasis(item.table) } : item);
+      let draft: Draft = { ...current.draft, [kind]: sections };
+      let evidence = current.evidence;
+      // Renaming lessons in the schedule keeps execution records on the same rows.
+      if (plan && section === 'schedule') {
+        const from = plannedLessons(plan);
+        const to = plannedLessons(sections);
+        if (from.length === to.length && from.some((name, i) => name !== to[i])) {
+          evidence = { ...evidence, lessons: relinkLessons(evidence.lessons, from, to).lessons };
+          draft = updateReport(draft, { ...draft.evidence, lessons: relinkLessons(draft.evidence.lessons, from, to).lessons }, profileId);
+        }
+      }
+      return { ...current, evidence, draft };
+    });
+    setNotice('표를 고쳤습니다. 고친 표는 초안을 다시 만들어도 유지됩니다.');
+  }
+
+  async function revertTable(section: string) {
+    if (!project.draft) return;
+    const previous = project.draft[kind].find(item => item.id === section);
+    if (!previous?.tableEdited || !await ask({ title: '이 표를 자동 표로 되돌릴까요?', message: '직접 고친 표가 지금 기록으로 만든 자동 표로 바뀝니다. 바로 다음에 실행 취소할 수 있습니다.', confirmLabel: '되돌리기' })) return;
+    const automatic = automaticSection(project.draft, kind, section, profileId);
+    setProject(current => current.draft ? {
+      ...current, draft: { ...current.draft, [kind]: current.draft[kind].map(item => {
+        if (item.id !== section) return item;
+        const { table: _table, tableEdited: _edited, tableBasis: _basis, tableReview: _review, ...rest } = item;
+        return automatic?.table ? { ...rest, table: automatic.table } : rest;
+      }) },
+    } : current);
+    setNotice('');
+    setUndo({ kind, section: previous });
+  }
+
+  function takeReviewTable(section: string) {
+    setProject(current => current.draft ? {
+      ...current, draft: { ...current.draft, [kind]: current.draft[kind].map(item => {
+        if (item.id !== section || !item.tableReview) return item;
+        const { table: _table, tableEdited: _edited, tableBasis: _basis, tableReview, ...rest } = item;
+        return tableReview.rows.length ? { ...rest, table: tableReview } : rest;
+      }) },
+    } : current);
+    setNotice('표를 새 근거로 만든 자동 표로 바꿨습니다.');
+  }
+
+  async function renewLegacy() {
+    if (!project.draft) return;
+    const list = legacySections(project.draft, profileId);
+    const edited = list.filter(item => item.edited);
+    if (!list.length || !await ask({
+      title: '이전 버전의 안내 문장을 새 문안으로 바꿀까요?',
+      message: `자동 문안 그대로인 절은 지금 버전의 문안으로 다시 만듭니다. 이전 초안은 버전 기록에 남습니다.${edited.length ? `\n직접 편집한 절 ${edited.length}개(${edited.map(item => item.title).join(', ')})는 그대로 두니, 본문에 남은 안내 문장을 직접 지워 주세요.` : ''}`,
+      confirmLabel: '새 문안으로 다시 만들기',
+    })) return;
+    const base = project.draft;
+    const generated = regenerate(base.inputs, base.evidence, profileId, base);
+    setProject(current => replaceDraft(current, generated, '새 문안으로 바꾸기 전'));
+    const left = legacySections(generated, profileId).length;
+    setNotice(left ? `새 문안으로 다시 만들었습니다. 직접 편집한 절 ${left}개에 이전 안내 문장이 남아 있습니다.` : '새 문안으로 다시 만들었습니다. 이전 초안은 버전 기록에 남겼습니다.');
   }
 
   function confirmReview(section: string) {
@@ -307,9 +390,10 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     if (!project.draft) return;
     const previous = project.draft[kind].find(item => item.id === section);
     if (!previous || !await ask({ title: '이 절을 자동 문안으로 되돌릴까요?', message: '직접 편집한 문장이 자동 문안으로 바뀝니다. 바로 다음에 실행 취소할 수 있습니다.', confirmLabel: '되돌리기' })) return;
-    const generated = localDraftProvider.generate(project.draft.inputs, project.draft.evidence, profileId);
+    const automatic = automaticSection(project.draft, kind, section, profileId);
+    if (!automatic) return;
     setProject(current => current.draft ? {
-      ...current, draft: { ...current.draft, [kind]: current.draft[kind].map(item => item.id === section ? generated[kind].find(item => item.id === section)! : item) },
+      ...current, draft: { ...current.draft, [kind]: current.draft[kind].map(item => item.id === section ? automatic : item) },
     } : current);
     setNotice('');
     setUndo({ kind, section: previous });
@@ -321,7 +405,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       ...current, draft: { ...current.draft, [undo.kind]: current.draft[undo.kind].map(item => item.id === undo.section.id ? undo.section : item) },
     } : current);
     setUndo(null);
-    setNotice('직접 편집한 문장을 되살렸습니다.');
+    setNotice('직접 고친 내용을 되살렸습니다.');
   }
 
   async function restoreVersion(id: string) {
@@ -339,10 +423,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       return;
     }
     const base = project.draft;
-    const generated = localDraftProvider.generate(base.inputs, base.evidence, profileId);
-    generated.plan = carryEdits(generated.plan, base.plan);
-    generated.report = carryEdits(generated.report, base.report);
-    if (base.summary) generated.summary = base.summary;
+    const generated = regenerate(base.inputs, base.evidence, profileId, base);
     setProject(current => ({ ...replaceDraft(current, generated, '기준 갱신 전'), profileRevision: profile.revision }));
     const same = JSON.stringify(base) === JSON.stringify(generated);
     setNotice(same ? '새 기준으로 초안을 다시 만들었습니다. 바뀐 문장은 없습니다.' : '새 기준으로 초안을 다시 만들었습니다. 직접 편집한 문장은 유지했고, 이전 초안은 버전 기록에 남겼습니다.');
@@ -571,7 +652,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
           <span className="reminder-actions"><button type="button" className="text-button" onClick={downloadBackup}>백업 내려받기</button><button type="button" className="text-button" onClick={() => setReminderClosed(true)}>닫기</button></span>
         </div>}
         {notice && <div className="inline-note">{notice}</div>}
-        {undo && <div className="inline-note">선택한 절을 자동 문안으로 되돌렸습니다. <button type="button" className="text-button" onClick={undoRestore}>실행 취소</button></div>}
+        {undo && <div className="inline-note">선택한 절을 {undo.section.tableEdited && !undo.section.edited ? '자동 표로' : '자동 문안으로'} 되돌렸습니다. <button type="button" className="text-button" onClick={undoRestore}>실행 취소</button></div>}
         {ready && revisionChanged(project) && !revisionLater && <div className="inline-note alert-note revision-note">
           이 대회의 기준이 갱신되었습니다({profile.revisionNote}). {project.draft ? '지금 초안은 이전 기준의 목차·심사 항목을 따릅니다.' : ''}
           <span className="reminder-actions"><button type="button" className="text-button" onClick={applyRevision}>{project.draft ? '새 기준으로 초안 다시 만들기' : '새 기준 적용'}</button><button type="button" className="text-button" onClick={() => setRevisionLater(true)}>나중에</button></span>
@@ -585,15 +666,15 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       </div>}
       {ready && step === 'draft' && project.draft && <>
         {historyOpen && <VersionPanel draft={project.draft} history={project.history} kindNames={labels} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
-        <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} summaryOpen={summaryOpen} onSummary={() => { setSummaryOpen(true); setFocusTarget('editor-section'); }} onSummaryEdit={editSummary} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setSummaryOpen(false); setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection} onConfirmReview={confirmReview} comments={(id: string) => sectionComments(project, kind, id)} onResolveComment={resolveComment}
+        <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} summaryOpen={summaryOpen} onSummary={() => { setSummaryOpen(true); setFocusTarget('editor-section'); }} onSummaryEdit={editSummary} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setSummaryOpen(false); setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection} onConfirmReview={confirmReview} onEditTable={editTable} onRevertTable={revertTable} onTakeReviewTable={takeReviewTable} legacy={legacySections(project.draft, profileId)} onRenewLegacy={renewLegacy} comments={(id: string) => sectionComments(project, kind, id)} onResolveComment={resolveComment}
           onSetup={() => navigate('setup')} onEvidence={() => openEvidence(kind === 'report' && sectionId === 'results' ? 'method' : 'practice')} />
         <div className="step-actions"><button type="button" className="button light" onClick={() => navigate('evidence')}>실행 기록 입력</button><button type="button" className="button primary" onClick={() => navigate('export')}>점검·출력으로 이동 <span aria-hidden="true">→</span></button></div>
       </>}
-      {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} classSize={project.inputs.count} planned={project.draft ? plannedLessons(project.draft.plan) : []} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
+      {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} classSize={project.inputs.count} planned={project.draft ? plannedLessons(project.draft.plan) : []} tool={toolId(project.inputs.tool, defaultTool(profileId))} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
         onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} />}
       {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onSummaryOpen={() => { setSummaryOpen(true); navigate('draft', 'editor-section'); }} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onDocx={kind => download(kind, 'docx')} reviews={project.reviews ?? []} onReviewRequest={requestReview} onPreview={setPreview} onBackup={downloadBackup}
-        onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} />}
+        onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} onRenewLegacy={() => { navigate('draft'); void renewLegacy(); }} />}
     </main>
     {reviewRequest && <ReviewMode request={reviewRequest} onDownload={downloadFile} onClose={closeReview} />}
     {preview && project.draft && <PrintPreview profile={profile} draft={project.draft} kind={preview} onClose={closePreview}

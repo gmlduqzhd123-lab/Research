@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-export type ConfirmRequest = { title: string; message?: string; confirmLabel: string; danger?: boolean };
+export type ConfirmRequest = { title: string; message?: string; confirmLabel: string; cancelLabel?: string; danger?: boolean };
 
 export function ConfirmDialog({ request, onClose }: { request: ConfirmRequest | null; onClose: (ok: boolean) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -14,9 +14,9 @@ export function ConfirmDialog({ request, onClose }: { request: ConfirmRequest | 
     onCancel={event => { event.preventDefault(); onClose(false); }}>
     {request && <form method="dialog" onSubmit={event => { event.preventDefault(); onClose(true); }}>
       <h2 id="confirm-title">{request.title}</h2>
-      {request.message && <p id="confirm-message">{request.message}</p>}
+      {request.message && <p id="confirm-message" className="confirm-message">{request.message}</p>}
       <div className="dialog-actions">
-        <button type="button" className="button light" autoFocus onClick={() => onClose(false)}>취소</button>
+        <button type="button" className="button light" autoFocus onClick={() => onClose(false)}>{request.cancelLabel ?? '취소'}</button>
         <button type="submit" className={`button ${request.danger ? 'danger' : 'primary'}`}>{request.confirmLabel}</button>
       </div>
     </form>}

@@ -1,8 +1,8 @@
 import { useId, type FormEvent } from 'react';
 import type { Research } from './research';
-import type { ContestProfile } from './competition';
+import { isMaterialsContest, type ContestProfile } from './competition';
 import { Field } from './Field';
-import { lessonModel, lessonModels, subjectOptions, toolIds, toolLabels } from './content';
+import { defaultTool, lessonModel, lessonModels, subjectOptions, toolId, toolIds, toolLabels } from './content';
 
 export function ResearchForm({ profile, values, errors, onChange, onExample, onFullExample, onSubmit }: {
   profile: ContestProfile;
@@ -47,19 +47,20 @@ export function ResearchForm({ profile, values, errors, onChange, onExample, onF
             {models.length ? models.map(item => <option key={item.id} value={item.id}>{item.name}</option>) : <option value="general">목표 중심 수업</option>}
           </select>}</Field>
           <p className="field-note wide" id={modelNoteId}>{models.length ? lessonModel(values.subject, values.model).summary : '교과·영역을 목록에서 고르면 교과별 수업 모형을 고를 수 있습니다.'}</p>
+          {isMaterialsContest(profile.id) ? <p className="field-note wide" id="materials-plan-note">교육자료전 제작계획서는 설계·제작·현장 적용·개선·보급의 네 단계로 일정을 만들므로 실천 과제 수와 과제별 차시는 쓰지 않습니다.</p> : <>
           <Field label="실천 과제 수" error={errors.tasks}>{id => <select id={id} value={values.tasks ?? ''} onChange={e => onChange('tasks', e.target.value)}>
             <option value="">기본 4차시 운영안</option>{[1, 2, 3].map(count => <option key={count} value={count}>실천 과제 {count}개</option>)}
           </select>}</Field>
           <Field label="과제별 차시" error={errors.perTask}>{id => <select id={id} value={values.perTask || '2'} disabled={!values.tasks} onChange={e => onChange('perTask', e.target.value)}>
             {[1, 2, 3, 4].map(count => <option key={count} value={count}>{count}차시</option>)}
-          </select>}</Field>
-          <Field label="검사 도구">{id => <select id={id} value={values.tool || 'rubric'} onChange={e => onChange('tool', e.target.value)}>
+          </select>}</Field></>}
+          <Field label="검사 도구">{id => <select id={id} value={toolId(values.tool, defaultTool(profile.id))} onChange={e => onChange('tool', e.target.value)}>
             {toolIds.map(tool => <option key={tool} value={tool}>{toolLabels[tool]}</option>)}
           </select>}</Field>
           <Field label="관련 성취기준" wide>{id => <textarea id={id} rows={2} maxLength={600} value={values.standards ?? ''} placeholder="교육과정 원문의 성취기준 코드와 문장을 그대로 옮겨 적어 주세요. 앱이 성취기준을 만들어 넣지는 않습니다." onChange={e => onChange('standards', e.target.value)} />}</Field>
           <Field label="용어 정의" wide>{id => <textarea id={id} rows={2} maxLength={1000} value={values.terms ?? ''} placeholder={'한 줄에 하나씩 “용어: 뜻”으로 적어 주세요.\n예: 근거 기반 설명: 관찰 기록을 들어 자기 주장을 말하는 것'} onChange={e => onChange('terms', e.target.value)} />}</Field>
         </div>
       </details>
-      <div className="form-actions"><button id="generate-draft" className="button primary" type="submit">{profile.id === 'materials-national-57-2026' ? '계획서·설명서' : '계획서·보고서'} 초안 만들기 <span aria-hidden="true">→</span></button></div>
+      <div className="form-actions"><button id="generate-draft" className="button primary" type="submit">{isMaterialsContest(profile.id) ? '계획서·설명서' : '계획서·보고서'} 초안 만들기 <span aria-hidden="true">→</span></button></div>
   </form>;
 }
