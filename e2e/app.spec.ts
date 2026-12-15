@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { unlockedState } from './unlocked';
 import { contestCard, download, goToStep, makeExampleDraft, readDocx, readHwpx, recordEvidence, startContest, storedProjects } from './helpers';
 
 const contests = [
@@ -356,7 +357,7 @@ test('모든 대회의 프로젝트를 한 파일로 백업해 다른 브라우�
   await expect(page.getByText('대회 2개의 프로젝트 2개를 한 파일로 내려받았습니다.', { exact: false })).toBeVisible();
 
   // Another browser with nothing saved takes every project at once.
-  const other = await browser.newPage();
+  const other = await browser.newPage({ storageState: unlockedState('http://127.0.0.1:4173') });
   await startContest(other, '전국현장교육연구대회');
   await other.getByRole('button', { name: /^프로젝트/ }).click();
   await other.locator('input[type=file]').setInputFiles({ name: 'all.json', mimeType: 'application/json', buffer: file });
@@ -439,7 +440,7 @@ test('검토 요청 파일을 동료가 열어 의견을 쓰고, 작성자가 �
   const request = await download(page, () => page.getByRole('button', { name: '검토 요청 파일 내려받기' }).click());
   expect(JSON.parse(request.toString('utf8')).kind).toBe('research-studio-review-request');
 
-  const colleague = await browser.newPage();
+  const colleague = await browser.newPage({ storageState: unlockedState('http://127.0.0.1:4173') });
   await startContest(colleague, '전국현장교육연구대회');
   await colleague.getByRole('button', { name: /^프로젝트/ }).click();
   await colleague.locator('input[type=file]').setInputFiles({ name: 'request.json', mimeType: 'application/json', buffer: request });
@@ -669,4 +670,25 @@ test('참고문헌을 지워도 되돌릴 수 있고, 자료 종류에 맞는 �
   await expect(page.locator('#metric-0-label')).toHaveValue('루브릭 상 수준 학생');
   await expect(page.locator('#metric-0-unit')).toHaveValue('명');
   await expect(page.locator('#metric-0-afterN')).toHaveValue('24');
+});
+
+test.describe('비밀번호', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('비밀번호를 넣어야 앱이 열리고, 엽쌤에게 문의하라고 안내한다', async ({ page }) => {
+    await page.goto('./');
+    await expect(page.locator('.access-card')).toContainText('비밀번호는 엽쌤에게 문의하세요.');
+    await expect(page.locator('#contest-picker')).toHaveCount(0);
+    await page.getByLabel('비밀번호').fill('1234');
+    await page.getByRole('button', { name: '들어가기' }).click();
+    await expect(page.getByRole('alert')).toContainText('비밀번호가 맞지 않습니다');
+    await expect(page.locator('#contest-picker')).toHaveCount(0);
+    await page.getByLabel('비밀번호').fill('0204');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#contest-picker')).toBeVisible();
+    // The same browser opens straight away next time.
+    await page.reload();
+    await expect(page.locator('#contest-picker')).toBeVisible();
+    await expect(page.locator('.access-card')).toHaveCount(0);
+  });
 });

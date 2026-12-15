@@ -447,3 +447,14 @@ body.has-preview { overflow: hidden; }
 
 .heading-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
 .legacy-note { margin-bottom: 12px; }
+
+/* Password gate shown before the app opens. */
+.access-gate { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+.access-card { width: min(380px, 100%); display: grid; gap: 10px; }
+.access-card h1 { font-size: 22px; letter-spacing: -.04em; color: #1d346b; }
+.access-card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.access-card .access-contact { color: #1d346b; font-weight: 600; }
+.access-card label { margin-top: 6px; font-size: 13px; font-weight: 600; }
+.access-card input { font-size: 18px; letter-spacing: .2em; }
+.access-card .access-error { color: #97292d; font-weight: 600; }
+.access-card .button { margin-top: 4px; }
