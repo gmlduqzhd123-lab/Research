@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react';
 import type { Finding } from './privacy';
 import type { PeerReview } from './review';
 import { legacySections, sectionsToRecheck, summaryCheck, pageEstimate, planWording, lessonDateIssues, plannedLessons, commonReviewStatuses, criterionTargets, exportBlocker, reviewDone, reviewSummary, type changedFields, type Draft, type Kind } from './research';
 import { aiUseStatus, documentLabels, type ContestProfile, type ProfileId } from './competition';
 import { profileStatus } from './ContestBar';
 
-export function ExportPanel({ profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onDocx, reviews, onReviewRequest, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding, onRenewLegacy }: {
+export function ExportPanel({ aiPending, aiPanel, profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onDocx, reviews, onReviewRequest, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding, onRenewLegacy }: {
   profile: ContestProfile;
   draft: Draft;
   findings: Finding[];
@@ -26,6 +27,9 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
   onSection: (kind: Kind, id: string) => void;
   onShowRules: () => void;
   onRenewLegacy: () => void;
+  /** Sections per document holding AI text the teacher has not checked yet; they hold back that download. */
+  aiPending: Record<Kind, number>;
+  aiPanel: ReactNode;
 }) {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   const labels = documentLabels(profile);
@@ -38,7 +42,7 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
   const recheck = sectionsToRecheck(draft);
   const legacy = legacySections(draft, profile.id as ProfileId);
   const ai = aiUseStatus(profile);
-  const summary = reviewSummary(profile.review.criteria, draft, { identityFindings: findings.length, planPhrases: wording.length, summaryIssue, dateIssues: dateFixes.length, recheck: recheck.length, legacy: legacy.length, aiPending: !ai.confirmed });
+  const summary = reviewSummary(profile.review.criteria, draft, { identityFindings: findings.length, planPhrases: wording.length, summaryIssue, dateIssues: dateFixes.length, recheck: recheck.length, legacy: legacy.length, aiPending: !ai.confirmed, aiText: aiPending.plan + aiPending.report });
   const highFindings = findings.filter(item => item.level === 'high').length;
   const summaryText = summary.attention
     ? `보완이 필요한 항목이 ${summary.attention}개 있습니다. 내려받은 뒤 한글에서 고쳐도 되지만, 아래 항목을 먼저 확인하면 다시 고칠 일이 줄어듭니다.`
@@ -56,9 +60,9 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
       <div className="download-grid">{(['plan', 'report'] as const).map(kind => {
         const blocker = exportBlocker(kind, changes);
         return <div className="download-item" key={kind}>
-          <button className="download-button" disabled={Boolean(busy) || Boolean(blocker)} onClick={() => onDownload(kind)}>
+          <button className="download-button" disabled={Boolean(busy) || Boolean(blocker) || aiPending[kind] > 0} onClick={() => onDownload(kind)}>
             <span className="download-icon" aria-hidden="true">↓</span>
-            <span><strong>{labels[kind]} 다운로드</strong><small>{busy === kind ? '파일 만드는 중…' : blocker === 'inputs' ? '기본 정보 반영 필요' : blocker === 'evidence' ? '실행 기록 반영 필요' : summary.attention ? `검토용 초안 · 보완 ${summary.attention}건 남음` : '다운로드 가능 · 검토용 초안'}</small></span>
+            <span><strong>{labels[kind]} 다운로드</strong><small>{busy === kind ? '파일 만드는 중…' : blocker === 'inputs' ? '기본 정보 반영 필요' : blocker === 'evidence' ? '실행 기록 반영 필요' : aiPending[kind] ? `AI 제안 확인 필요 ${aiPending[kind]}절` : summary.attention ? `검토용 초안 · 보완 ${summary.attention}건 남음` : '다운로드 가능 · 검토용 초안'}</small></span>
           </button>
         </div>;
       })}</div>
@@ -66,13 +70,14 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
         <strong>{labels[pages.kind]} 분량 추정 약 {pages.estimate}쪽</strong> / {pages.basis}
         <small>앱에 있는 본문을 11pt·줄 간격 140%로 가정해 계산한 값입니다. 한글에서 그림과 표를 넣은 뒤 최종 쪽수를 확인하세요.</small>
       </p>}
-      <div className="docx-row"><span>Word(DOCX) <small>같은 내용을 Word 편집용으로 내려받습니다. 대회가 정한 제출 형식을 먼저 확인하세요.</small></span>{(['plan', 'report'] as const).map(kind => <button key={kind} type="button" className="text-button" disabled={Boolean(busy) || Boolean(exportBlocker(kind, changes))} onClick={() => onDocx(kind)}>{labels[kind]} DOCX</button>)}</div>
+      <div className="docx-row"><span>Word(DOCX) <small>같은 내용을 Word 편집용으로 내려받습니다. 대회가 정한 제출 형식을 먼저 확인하세요.</small></span>{(['plan', 'report'] as const).map(kind => <button key={kind} type="button" className="text-button" disabled={Boolean(busy) || Boolean(exportBlocker(kind, changes)) || aiPending[kind] > 0} onClick={() => onDocx(kind)}>{labels[kind]} DOCX</button>)}</div>
       <div className="docx-row peer-row"><span>동료 검토 <small>본문만 담은 검토 요청 파일을 보내고, 받은 의견 파일은 프로젝트 메뉴의 ‘백업 불러오기’로 엽니다.</small></span><button type="button" className="text-button" onClick={onReviewRequest}>검토 요청 파일 내려받기</button></div>
       <div className="preview-row"><span>인쇄·PDF <small>화면에서 확인하고 PDF로 저장합니다.</small></span>{(['plan', 'report'] as const).map(kind => <button key={kind} type="button" className="text-button" onClick={() => onPreview(kind)}>{labels[kind]} 미리보기</button>)}</div>
       {changes.inputs && <button type="button" className="button light export-action" onClick={onSetup}>기본 정보 반영하러 가기</button>}
       {!changes.inputs && changes.evidence && <button type="button" className="button light export-action" onClick={() => onEvidence('apply')}>실행 기록 반영하러 가기</button>}
       <div className="backup-row"><span>작업 백업(JSON) · 마지막 백업 {lastBackup}</span><button type="button" className="text-button" onClick={onBackup}>백업 내려받기</button></div>
     </section>
+    {aiPanel}
     <div className="two-column">
       <section className="surface" id="review-list">
         <div className="card-heading"><div><h2 id="review-heading" tabIndex={-1}>출력 전 확인</h2><p>{profile.review.title}</p></div></div>
@@ -129,6 +134,15 @@ export function ExportPanel({ profile, draft, changes, busy, lastBackup, finding
                   <span className="finding-actions"><button type="button" className="text-button" onClick={() => onSection(item.kind, item.id)}>열기</button></span>
                 </li>)}</ul></>
               : <small>직접 고친 문장과 표는 모두 지금 근거로 만든 자동 문안과 같은 근거를 바탕으로 합니다.</small>}
+          </li>}
+          {aiPending.plan + aiPending.report > 0 && <li id="ai-text-check">
+            <div className="review-heading"><strong>AI 제안 확인</strong><span className="warn-chip">보완 필요</span></div>
+            <small>Claude의 제안을 반영한 절입니다. 사실·숫자·학생 반응이 실행 기록과 맞는지 읽고 ‘확인 완료’를 눌러야 그 문서를 내려받을 수 있습니다.</small>
+            <ul className="finding-list">{(['plan', 'report'] as const).flatMap(kind => draft[kind].filter(section => section.ai).map(section => <li key={`${kind}-${section.id}`}>
+              <span className="warn-chip">{labels[kind]}</span>
+              <span className="finding-text">{section.title}</span>
+              <span className="finding-actions"><button type="button" className="text-button" onClick={() => onSection(kind, section.id)}>열기</button></span>
+            </li>))}</ul>
           </li>}
           {summaryState && <li id="summary-check">
             <div className="review-heading"><strong>요약서 확인</strong><span className={summaryIssue ? 'warn-chip' : 'ok-chip'}>{summaryIssue ? '보완 필요' : '자동 점검 통과'}</span></div>

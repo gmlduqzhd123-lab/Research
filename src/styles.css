@@ -492,3 +492,24 @@ body.has-preview { overflow: hidden; }
 .paper-figure img { display: block; margin: 0 auto; height: auto; }
 .paper-figure figcaption { margin-top: 6px; font-size: 10pt; }
 .paper-missing { display: inline-block; padding: 24px; border: 1px dashed #aab4c6; color: #6b778c; font-size: 12px; }
+
+/* Working with Claude */
+.ai-panel .ai-steps { margin: 12px 0; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.6; }
+.ai-panel code { font-size: 12.5px; background: #eef2fa; border-radius: 5px; padding: 1px 5px; }
+.ai-panel .field-note { margin-top: 8px; }
+.ai-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 14px; }
+.ai-panel #ai-pending ul { margin: 6px 0 0; padding-left: 18px; }
+.ai-review .ai-item { display: grid; gap: 4px; }
+.ai-review .ai-item > label { display: flex; gap: 8px; align-items: center; }
+.ai-reason { margin: 0; color: var(--muted); font-size: 12.5px; }
+.ai-flags { margin: 0; padding-left: 18px; font-size: 12.5px; }
+.ai-flags:empty { display: none; }
+.ai-flags .warn { color: #8a4b0f; }
+.ai-compare summary { font-size: 12.5px; color: #284fb0; cursor: pointer; }
+.ai-compare .recheck-compare { margin-top: 6px; }
+.ai-compare p { font-size: 12.5px; line-height: 1.6; margin: 0 0 6px; }
+.ai-errors { margin-top: 10px; font-size: 13px; color: #8a2b16; }
+.ai-errors ul { margin: 6px 0 0; padding-left: 18px; }
+.outline-ai { font-style: normal; font-weight: 800; color: #5b3cc4; font-size: 10px; letter-spacing: .3px; margin-right: 3px; border: 1px solid #c9bdf2; border-radius: 4px; padding: 0 3px; }
+.ai-box { border-color: #d9d0f5; background: #f7f4ff; color: #33256e; }
+.ai-numbers { margin: 0 0 10px; font-size: 13px; }

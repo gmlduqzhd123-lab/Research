@@ -241,7 +241,7 @@ function isSections(value: unknown, ids: string[]) {
     && optionalBoolean(section.edited) && (section.table === undefined || isTable(section.table))
     && (section.basis === undefined || (typeof section.basis === 'string' && section.basis.length <= 40))
     && (section.review === undefined || (Array.isArray(section.review) && section.review.length <= 50 && section.review.every(shortText)))
-    && optionalBoolean(section.tableEdited) && (section.tableReview === undefined || isTable(section.tableReview))
+    && optionalBoolean(section.tableEdited) && (section.tableReview === undefined || isTable(section.tableReview)) && optionalBoolean(section.ai)
     && [section.reviewBasis, section.tableBasis].every(value => value === undefined || (typeof value === 'string' && value.length <= 40)));
 }
 
