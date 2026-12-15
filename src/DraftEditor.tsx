@@ -157,7 +157,7 @@ export function VersionPanel({ draft, history, kindNames, onRestore, onClose }: 
 
 type SectionComment = ReturnType<typeof sectionComments>[number];
 
-export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onConfirmReview, onEditTable, onRevertTable, onTakeReviewTable, legacy, onRenewLegacy, comments, onResolveComment, onSetup, onEvidence }: {
+export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onConfirmReview, onEditTable, onRevertTable, onTakeReviewTable, legacy, onRenewLegacy, comments, onResolveComment, onConfirmAi, aiNumbers, onSetup, onEvidence }: {
   profile: ContestProfile;
   historyCount: number; onHistory: () => void;
   summaryOpen: boolean; onSummary: () => void; onSummaryEdit: (index: number, value: string | null) => void;
@@ -167,6 +167,8 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
   onEditTable: (sectionId: string, table: DataTable) => void; onRevertTable: (sectionId: string) => void; onTakeReviewTable: (sectionId: string) => void;
   legacy: readonly { kind: Kind; id: string; title: string; edited: boolean }[]; onRenewLegacy: () => void;
   comments: (sectionId: string) => SectionComment[]; onResolveComment: (reviewId: string, index: number, resolved: boolean) => void;
+  /** Marks AI text as read by the teacher; `aiNumbers` lists numbers in a text that the teacher's data does not hold. */
+  onConfirmAi: (sectionId: string) => void; aiNumbers: (text: string) => string[];
   onSetup: () => void; onEvidence: () => void;
 }) {
   const sections = draft[kind];
@@ -192,7 +194,7 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
     <div className="mobile-outline">
       <label htmlFor="current-section">현재 절</label>
       <select id="current-section" value={section.id} onChange={event => onSelect(event.target.value)}>
-        {sections.map((item, i) => <option value={item.id} key={item.id}>{i + 1}. {item.title}{item.missing ? ' · 보완 필요' : ''}{recheck(item) ? ' · 근거 재확인' : item.edited || item.tableEdited ? ' · 직접 편집' : ''}</option>)}
+        {sections.map((item, i) => <option value={item.id} key={item.id}>{i + 1}. {item.title}{item.missing ? ' · 보완 필요' : ''}{item.ai ? ' · AI 제안 확인 전' : recheck(item) ? ' · 근거 재확인' : item.edited || item.tableEdited ? ' · 직접 편집' : ''}</option>)}
       </select>
       <div className="section-pagination">
         <button type="button" className="text-button" disabled={activeIndex === 0} onClick={() => onSelect(sections[activeIndex - 1].id)}><span aria-hidden="true">‹ </span>이전 절</button>
@@ -203,12 +205,24 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
       <nav className="outline" aria-label={`${kindLabels[kind]} 목차`}><h3>목차{missingCount > 0 && <span> · 보완 {missingCount}</span>}</h3>
         {sections.map((item, i) => <button type="button" key={item.id} aria-current={item.id === section.id ? 'true' : undefined} onClick={() => onSelect(item.id)}>
           <span>{i + 1}</span><span>{item.title}</span>
-          <span className="outline-marks">{recheck(item) && <i className="outline-recheck" aria-label="근거 재확인 필요" title="근거 재확인 필요">!</i>}{(item.edited || item.tableEdited) && <i className="outline-edit" aria-label="직접 편집함" title="직접 편집함">✎</i>}{item.missing && <i className="outline-dot" aria-label="보완 필요" title="보완 필요" />}</span>
+          <span className="outline-marks">{item.ai && <i className="outline-ai" aria-label="AI 제안 확인 전" title="AI 제안 확인 전">AI</i>}{recheck(item) && <i className="outline-recheck" aria-label="근거 재확인 필요" title="근거 재확인 필요">!</i>}{(item.edited || item.tableEdited) && <i className="outline-edit" aria-label="직접 편집함" title="직접 편집함">✎</i>}{item.missing && <i className="outline-dot" aria-label="보완 필요" title="보완 필요" />}</span>
         </button>)}
-        <p className="outline-legend"><span><i className="outline-dot" aria-hidden="true" /> 보완 필요</span><span><i className="outline-edit" aria-hidden="true">✎</i> 직접 편집</span>{sections.some(recheck) && <span><i className="outline-recheck" aria-hidden="true">!</i> 근거 재확인</span>}</p>
+        <p className="outline-legend"><span><i className="outline-dot" aria-hidden="true" /> 보완 필요</span><span><i className="outline-edit" aria-hidden="true">✎</i> 직접 편집</span>{sections.some(recheck) && <span><i className="outline-recheck" aria-hidden="true">!</i> 근거 재확인</span>}{sections.some(item => item.ai) && <span><i className="outline-ai" aria-hidden="true">AI</i> AI 제안 확인 전</span>}</p>
       </nav>
       <article className="editor-pane">
-        <div className="section-heading"><h3 id="editor-section" tabIndex={-1}>{activeIndex + 1}. {section.title}</h3>{section.missing && <span className="warn-chip">보완 필요</span>}{section.edited && <span className="status-pill">직접 편집</span>}{section.tableEdited && <span className="status-pill">표 직접 수정</span>}{recheck(section) && <span className="warn-chip">근거 재확인</span>}</div>
+        <div className="section-heading"><h3 id="editor-section" tabIndex={-1}>{activeIndex + 1}. {section.title}</h3>{section.missing && <span className="warn-chip">보완 필요</span>}{section.edited && <span className="status-pill">직접 편집</span>}{section.tableEdited && <span className="status-pill">표 직접 수정</span>}{recheck(section) && <span className="warn-chip">근거 재확인</span>}{section.ai && <span className="warn-chip">AI 제안 확인 전</span>}</div>
+        {section.ai && (() => {
+          const numbers = aiNumbers(section.paragraphs.join('\n'));
+          return <div className="recheck-box ai-box" id="ai-box" role="region" aria-labelledby="ai-box-heading">
+            <h4 id="ai-box-heading">Claude가 제안한 문장입니다</h4>
+            <p>실행 기록과 집계에 없는 사실·학생 반응·숫자가 들어가지 않았는지 읽어 주세요. 필요하면 바로 아래에서 고친 뒤 ‘확인 완료’를 누르면 이 문서를 내려받을 수 있습니다.</p>
+            {numbers.length > 0 && <p className="ai-numbers"><strong>기록에서 찾지 못한 숫자:</strong> {numbers.join(', ')}</p>}
+            <div className="recheck-actions">
+              <button type="button" className="button light" id="ai-confirm" onClick={() => onConfirmAi(section.id)}>확인 완료</button>
+              <button type="button" className="text-button" onClick={() => onRevert(section.id)}>자동 문안으로 되돌리기</button>
+            </div>
+          </div>;
+        })()}
         {section.review && <div className="recheck-box" id="recheck-box" role="region" aria-labelledby="recheck-heading">
           <h4 id="recheck-heading">이 절을 고친 뒤 근거가 바뀌었습니다</h4>
           <p>연구 정보·실행 기록·집계가 바뀌어 자동 문안이 달라졌습니다. 고친 문장에 있는 숫자와 해석이 지금 근거와 맞는지 확인하세요. {section.tableEdited ? '직접 고친 표는 그대로 두었습니다.' : '표는 이미 새 근거로 바뀌었습니다.'}</p>

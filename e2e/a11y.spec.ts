@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import JSZip from 'jszip';
 import { download, goToStep, makeExampleDraft, recordEvidence, startContest } from './helpers';
 
 async function check(page: Page, name: string, include?: string) {
@@ -131,6 +132,37 @@ test('수업 사진, 얼굴 가리기, 계획서 불러오기에도 중간 이�
   await page.setViewportSize({ width: 375, height: 800 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('Claude 작업 칸, AI 제안 확인 대화상자, AI 표시 편집기에도 중간 이상 접근성 위반이 없고 좁은 화면에서 넘치지 않는다', async ({ page }) => {
+  await page.addInitScript(() => { delete (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker; });
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /점검·출력/);
+  await check(page, 'Claude 작업 칸');
+  const bytes = await download(page, async () => {
+    await page.locator('#ai-export').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'ZIP 내려받기' }).click();
+  });
+  const zip = await JSZip.loadAsync(bytes);
+  const request = JSON.parse(await zip.file(/project\.json$/)[0].async('string'));
+  const practice = request.documents.report.find((item: { id: string }) => item.id === 'practice');
+  const suggestions = {
+    kind: 'research-studio-ai-suggestions', version: 1, requestId: request.id, profileId: request.profileId, createdAt: '2026-12-15T10:00:00Z',
+    sections: [{ kind: 'report', id: 'practice', base: practice.base, paragraphs: ['네 차시 동안 학생들은 모둠별로 의견을 나누었다. 참여 학생은 37명이었다.'], reason: '관찰을 과거형으로 정리' }],
+    notes: [{ kind: 'report', sectionId: 'results', text: '사후 검사 인원을 확인해 주세요.' }],
+  };
+  await page.locator('input[aria-label="AI 제안 파일"]').setInputFiles({ name: 'ai-suggestions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(suggestions)) });
+  await expect(page.locator('dialog.ai-review')).toBeVisible();
+  await check(page, 'AI 제안 확인', 'dialog');
+  await page.locator('#ai-review-apply').click();
+  await expect(page.locator('#ai-box')).toBeVisible();
+  await check(page, 'AI 표시 편집기');
+  await page.setViewportSize({ width: 375, height: 800 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await goToStep(page, /점검·출력/);
+  await check(page, 'Claude 작업 칸(좁은 화면)');
 });
 
 test.describe('비밀번호 화면', () => {

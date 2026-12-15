@@ -1,7 +1,10 @@
+import { planPhrases, sectionBasis } from './wording';
 import { getProfile, isMaterialsContest, profile, type ContestProfile, type ProfileId } from './competition';
 import type { PeerReview } from './review';
 import { exportablePhotos, figureLines } from './photos';
 import { defaultTool, gradeBandNote, lessonModel, lessonModels, toolId, toolLabels, toolSentence, toolTable, type LessonModel } from './content';
+
+export { planPhrases, sectionBasis };
 
 export type Research = {
   title: string;
@@ -109,6 +112,8 @@ export type Section = {
   tableBasis?: string;
   /** The newer automatic table, kept when the evidence behind an edited table changed. */
   tableReview?: DataTable;
+  /** The text came from an AI suggestion the teacher took and has not yet marked as checked. */
+  ai?: boolean;
 };
 export type Draft = {
   inputs: Research; evidence: Evidence; plan: Section[]; report: Section[];
@@ -584,13 +589,6 @@ export const localDraftProvider: DraftProvider = {
   },
 };
 
-/** A short fingerprint of a section's automatic content: its paragraphs and table. */
-export function sectionBasis(section: Pick<Section, 'paragraphs' | 'table'>) {
-  const text = JSON.stringify([section.paragraphs, section.table?.rows ?? null, section.table?.title ?? null]);
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
-  return `${hash.toString(16).padStart(8, '0')}-${text.length}`;
-}
 
 /**
  * Keeps the teacher's edited paragraphs in newly generated sections. When the automatic content an
@@ -606,7 +604,7 @@ export function carryEdits(next: Section[], current: Section[]) {
       const now = sectionBasis(section);
       // Edits saved before fingerprints existed have no basis; the current automatic content becomes it.
       const basis = previous.basis ?? now;
-      carried = { ...carried, paragraphs: previous.paragraphs, edited: true, basis };
+      carried = { ...carried, paragraphs: previous.paragraphs, edited: true, basis, ...(previous.ai ? { ai: true } : {}) };
       if (basis !== now) { carried.review = section.paragraphs; carried.reviewBasis = now; }
     }
     if (previous.tableEdited && previous.table) {
@@ -693,6 +691,20 @@ export function acceptReview(section: Section): Section {
   return accepted;
 }
 
+/** Sections holding AI text the teacher has not marked as checked, in document order. */
+export function aiSections(draft: Draft, kind?: Kind) {
+  return (kind ? [kind] : ['plan', 'report'] as const).flatMap(item => draft[item].filter(section => section.ai).map(section => ({ kind: item, id: section.id, title: section.title })));
+}
+
+/**
+ * The automatic content a first edit starts from, so later evidence changes can be flagged. A table
+ * the teacher changed is not part of it.
+ */
+export function editBasis(draft: Draft, kind: Kind, item: Section, profileId: ProfileId) {
+  if (!item.tableEdited) return sectionBasis(item);
+  return sectionBasis({ paragraphs: item.paragraphs, table: automaticSection(draft, kind, item.id, profileId)?.table });
+}
+
 /** Edited sections whose evidence changed after the edit, in document order. */
 export function sectionsToRecheck(draft: Draft) {
   return (['plan', 'report'] as const).flatMap(kind => draft[kind].filter(section => (section.edited && section.review) || (section.tableEdited && section.tableReview)).map(section => ({ kind, id: section.id, title: section.title })));
@@ -743,10 +755,6 @@ export function plannedStatus(evidence: Evidence, planned: readonly string[]): R
   }));
 }
 
-// Syllables ending in ㄹ, as in 할·될·살필·높일 before “것이다”.
-const rieul = Array.from({ length: 399 }, (_, i) => String.fromCharCode(0xac00 + i * 28 + 8)).join('');
-/** Wording that reads like a plan: “예정이다”, “~할 것이다”, “하고자 한다”, “기대된다” and the like. */
-export const planPhrases = new RegExp(`[가-힣]*(?:예정이다|예정임|예정\\.|할 계획이다|[${rieul}] 것이다|하겠다|하고자 한다|기대된다|예상된다|것으로 예상한다)`, 'g');
 
 /**
  * Report sentences that still read like a plan. The planned period the teacher typed is skipped
@@ -852,13 +860,15 @@ export function criteriaForSection<T extends CriterionLike>(criteria: readonly T
 
 export const reviewDone = (status: string) => status === '기록 입력됨' || status === '비교 조건 입력됨';
 
-export type ReviewExtras = { identityFindings?: number; planPhrases?: number; summaryIssue?: boolean; dateIssues?: number; recheck?: number; aiPending?: boolean; legacy?: number };
+export type ReviewExtras = { identityFindings?: number; planPhrases?: number; summaryIssue?: boolean; dateIssues?: number; recheck?: number; aiPending?: boolean; legacy?: number;
+  /** Sections holding AI text the teacher has not checked. */
+  aiText?: number };
 
 export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, extras: ReviewExtras = {}) {
-  const { identityFindings = 0, planPhrases: planPhrasesFound = 0, summaryIssue = false, dateIssues = 0, recheck = 0, aiPending = false, legacy = 0 } = extras;
+  const { identityFindings = 0, planPhrases: planPhrasesFound = 0, summaryIssue = false, dateIssues = 0, recheck = 0, aiPending = false, legacy = 0, aiText = 0 } = extras;
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   // The identity check stays manual unless the automatic scan found something to fix.
-  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : []), ...(summaryIssue ? ['보완 필요'] : []), ...(dateIssues ? ['보완 필요'] : []), ...(recheck ? ['보완 필요'] : []), ...(legacy ? ['보완 필요'] : []), ...(aiPending ? ['직접 확인'] : [])];
+  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : []), ...(summaryIssue ? ['보완 필요'] : []), ...(dateIssues ? ['보완 필요'] : []), ...(recheck ? ['보완 필요'] : []), ...(legacy ? ['보완 필요'] : []), ...(aiText ? ['보완 필요'] : []), ...(aiPending ? ['직접 확인'] : [])];
   return {
     attention: list.filter(status => status === '보완 필요').length,
     manual: list.filter(status => status === '직접 확인').length,
