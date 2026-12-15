@@ -1,10 +1,11 @@
-import { useId, type FormEvent } from 'react';
-import type { Research } from './research';
+import { useId, useState, type FormEvent } from 'react';
+import type { Reference, Research } from './research';
+import { PlanImport } from './PlanImport';
 import { isMaterialsContest, type ContestProfile } from './competition';
 import { Field } from './Field';
 import { defaultTool, lessonModel, lessonModels, subjectOptions, toolId, toolIds, toolLabels } from './content';
 
-export function ResearchForm({ profile, values, errors, onChange, onExample, onFullExample, onSubmit }: {
+export function ResearchForm({ profile, values, errors, onChange, onExample, onFullExample, onSubmit, onImport }: {
   profile: ContestProfile;
   values: Research;
   errors: Partial<Record<keyof Research, string>>;
@@ -12,13 +13,15 @@ export function ResearchForm({ profile, values, errors, onChange, onExample, onF
   onExample: () => void;
   onFullExample: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onImport: (patch: Partial<Research>, references: Omit<Reference, 'id'>[]) => void;
 }) {
+  const [importing, setImporting] = useState(false);
   const models = lessonModels[values.subject.trim()] ?? [];
   const modelNoteId = useId();
   return <form className="surface research-form" onSubmit={onSubmit} noValidate>
       <div className="card-heading">
         <div><h1 className="research-heading">연구 기본 정보</h1><p>교과와 학년을 고르고 학생 실태와 개선 목표를 적어 주세요.</p></div>
-        <span className="example-actions"><button type="button" className="button light" onClick={onExample}>예시 불러오기</button><button type="button" className="button light" onClick={onFullExample}>실행 기록까지 채운 예시</button></span>
+        <span className="example-actions"><button type="button" className="button light" id="open-plan-import" onClick={() => setImporting(true)}>작성한 계획서 불러오기</button><button type="button" className="button light" onClick={onExample}>예시 불러오기</button><button type="button" className="button light" onClick={onFullExample}>실행 기록까지 채운 예시</button></span>
       </div>
       <div className="field-grid">
         <Field label="교과·영역" required error={errors.subject}>{id => <input id={id} aria-invalid={Boolean(errors.subject)} aria-describedby={errors.subject ? `${id}-error` : undefined} placeholder="예: 과학" maxLength={48} list="subject-options" value={values.subject} onChange={e => onChange('subject', e.target.value)} />}</Field>
@@ -40,7 +43,7 @@ export function ResearchForm({ profile, values, errors, onChange, onExample, onF
           <Field label="운영 기간">{id => <input id={id} maxLength={80} value={values.period} placeholder="예: 4차시 운영 예정" onChange={e => onChange('period', e.target.value)} />}</Field>
         </div>
       </details>
-      <details className="extras" open={values.model || values.tasks || values.tool || values.standards || values.terms ? true : undefined}>
+      <details className="extras" open={values.model || values.tasks || values.tool || values.standards || values.terms || values.method ? true : undefined}>
         <summary>수업 설계: 수업 모형·실천 과제·검사 도구 <span>선택</span></summary>
         <div className="field-grid">
           <Field label="수업 모형">{id => <select id={id} aria-describedby={modelNoteId} value={lessonModel(values.subject, values.model).id} disabled={!models.length} onChange={e => onChange('model', e.target.value)}>
@@ -58,9 +61,11 @@ export function ResearchForm({ profile, values, errors, onChange, onExample, onF
             {toolIds.map(tool => <option key={tool} value={tool}>{toolLabels[tool]}</option>)}
           </select>}</Field>
           <Field label="관련 성취기준" wide>{id => <textarea id={id} rows={2} maxLength={600} value={values.standards ?? ''} placeholder="교육과정 원문의 성취기준 코드와 문장을 그대로 옮겨 적어 주세요. 앱이 성취기준을 만들어 넣지는 않습니다." onChange={e => onChange('standards', e.target.value)} />}</Field>
+          <Field label="연구 방법·절차" wide>{id => <textarea id={id} rows={3} maxLength={1500} value={values.method ?? ''} placeholder="계획서의 연구 방법·절차를 내 말로 적거나 계획서에서 불러오면, 계획서 ‘연구 대상과 설계’와 보고서 ‘연구 설계와 방법’에 문단 그대로 넣습니다. 보고서의 ‘~할 것이다’ 같은 계획 표현은 점검 단계에서 표시합니다." onChange={e => onChange('method', e.target.value)} />}</Field>
           <Field label="용어 정의" wide>{id => <textarea id={id} rows={2} maxLength={1000} value={values.terms ?? ''} placeholder={'한 줄에 하나씩 “용어: 뜻”으로 적어 주세요.\n예: 근거 기반 설명: 관찰 기록을 들어 자기 주장을 말하는 것'} onChange={e => onChange('terms', e.target.value)} />}</Field>
         </div>
       </details>
+      {importing && <PlanImport values={values} onClose={() => { setImporting(false); requestAnimationFrame(() => document.getElementById('open-plan-import')?.focus()); }} onApply={(patch, references) => { setImporting(false); onImport(patch, references); }} />}
       <div className="form-actions"><button id="generate-draft" className="button primary" type="submit">{isMaterialsContest(profile.id) ? '계획서·설명서' : '계획서·보고서'} 초안 만들기 <span aria-hidden="true">→</span></button></div>
   </form>;
 }

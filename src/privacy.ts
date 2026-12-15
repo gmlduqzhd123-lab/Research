@@ -79,7 +79,7 @@ export function scanText(text: string) {
   return found;
 }
 
-const scannedInputs: (keyof Research)[] = ['title', 'subject', 'baseline', 'goal', 'unit', 'period', 'standards', 'terms'];
+const scannedInputs: (keyof Research)[] = ['title', 'subject', 'baseline', 'goal', 'unit', 'period', 'standards', 'terms', 'method'];
 
 /** Looks for identifying details in every text the teacher can export. Matches are hints, not verdicts. */
 export function scanProject(inputs: Research, evidence: Evidence, draft: Draft | null, labels: Record<Kind, string>): Finding[] {
@@ -97,6 +97,7 @@ export function scanProject(inputs: Research, evidence: Evidence, draft: Draft |
   evidence.lessons.forEach((lesson, index) => add([lesson.activity, lesson.observation, lesson.note].join('\n'), `실행 기록 ${index + 1}`, { step: 'evidence' }));
   evidence.metrics.forEach((metric, index) => add([metric.label, metric.missing].join('\n'), `사전·사후 집계 ${index + 1}`, { step: 'evidence' }));
   (evidence.references ?? []).forEach((reference, index) => add([reference.title, reference.source, reference.note].join('\n'), `참고문헌 ${index + 1}`, { step: 'evidence' }));
+  (evidence.photos ?? []).forEach((photo, index) => add(photo.caption, `수업 사진 ${index + 1} 설명`, { step: 'evidence' }));
   if (draft) {
     for (const kind of ['plan', 'report'] as const) {
       draft[kind].forEach((section, index) => {

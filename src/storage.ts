@@ -1,5 +1,6 @@
 import { getProfile, isProfileId, profile, profiles, type ProfileId } from './competition';
 import { isPeerReview, reviewLimit, type PeerReview } from './review';
+import { photoLimit } from './photos';
 import { evidenceEntered, blankLesson, blankMetric, historyLimit, metricLimit, referenceLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type ProjectStats, type Research } from './research';
 
 export type Snapshot = { revision: number; project: Project; savedAt?: string };
@@ -142,8 +143,8 @@ export const isBlankProject = (project: Project) => !project.draft && !Object.va
 export const fullBackupKind = 'research-studio-all-projects';
 
 /** One file holding every project of every contest, so a teacher can move all work to another device. */
-export function makeFullBackup(projects: readonly Project[], savedAt = new Date().toISOString()) {
-  return JSON.stringify({ kind: fullBackupKind, version: 1, savedAt, projects }, null, 2);
+export function makeFullBackup(projects: readonly Project[], savedAt = new Date().toISOString(), photoFiles: Record<string, string> = {}) {
+  return JSON.stringify({ kind: fullBackupKind, version: 1, savedAt, projects, ...(Object.keys(photoFiles).length ? { photoFiles } : {}) }, null, 2);
 }
 
 /** The projects of a full backup, or null when the text is a single project backup. */
@@ -191,10 +192,16 @@ const optionalBoolean = (value: unknown) => value === undefined || typeof value 
 // Fields added after version 2 shipped; older projects simply lack them.
 const optionalText = (value: unknown, keys: string[], max = 200) => record(value) && keys.every(key => value[key] === undefined || (typeof value[key] === 'string' && (value[key] as string).length <= max));
 const isInputs = (value: unknown) => textFields(value, ['title', 'subject', 'grade', 'count', 'baseline', 'goal', 'unit', 'period'])
-  && optionalText(value, ['model', 'tasks', 'perTask', 'tool']) && optionalText(value, ['standards', 'terms'], 1000);
+  && optionalText(value, ['model', 'tasks', 'perTask', 'tool']) && optionalText(value, ['standards', 'terms'], 1000) && optionalText(value, ['method'], 1500);
 const isReferences = (value: unknown) => value === undefined || (Array.isArray(value) && value.length <= referenceLimit
   && value.every(item => textFields(item, ['id', 'author', 'year', 'title', 'source', 'note'])
     && (item.kind === undefined || ['journal', 'book', 'thesis', 'report', 'web'].includes(item.kind))));
+const pixels = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= 10000;
+/** Photo descriptions only; the images themselves are checked when a backup's photo files are read. */
+const isPhotos = (value: unknown) => value === undefined || (Array.isArray(value) && value.length <= photoLimit
+  && value.every(item => textFields(item, ['id', 'lessonId', 'caption', 'takenAt']) && item.id.length <= 100 && item.lessonId.length <= 100
+    && item.caption.length <= 200 && (item.takenAt === '' || /^\d{4}-\d{2}-\d{2}$/.test(item.takenAt)) && pixels(item.width) && pixels(item.height)
+    && Number.isSafeInteger(item.masked) && item.masked >= 0 && item.masked <= 999 && typeof item.checked === 'boolean'));
 const metricText = ['label', 'unit', 'before', 'beforeN', 'after', 'afterN'];
 const statuses = new Set(['done', 'changed', 'skipped']);
 
@@ -210,7 +217,7 @@ function isEvidence(value: unknown) {
     && value.lessons.every(lesson => textFields(lesson, ['id', 'date', 'activity', 'observation', 'planned', 'note']) && statuses.has((lesson as Record<string, unknown>).status as string) && optionalText(lesson, ['participants', 'artifact']))
     && Array.isArray(value.metrics) && value.metrics.length <= metricLimit
     && value.metrics.every(metric => textFields(metric, ['id', ...metricText, 'missing']) && typeof (metric as Record<string, unknown>).sameGroup === 'boolean' && optionalText(metric, ['beforeDate', 'afterDate', 'levelsBefore', 'levelsAfter']))
-    && isReferences(value.references);
+    && isReferences(value.references) && isPhotos(value.photos) && optionalBoolean(value.photoConsent);
 }
 
 /** Version 1 kept one measurement and no link to the plan. */

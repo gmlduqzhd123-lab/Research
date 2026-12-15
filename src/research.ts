@@ -1,5 +1,6 @@
 import { getProfile, isMaterialsContest, profile, type ContestProfile, type ProfileId } from './competition';
 import type { PeerReview } from './review';
+import { exportablePhotos, figureLines } from './photos';
 import { defaultTool, gradeBandNote, lessonModel, lessonModels, toolId, toolLabels, toolSentence, toolTable, type LessonModel } from './content';
 
 export type Research = {
@@ -24,6 +25,8 @@ export type Research = {
   terms?: string;
   /** Assessment tool id from `toolLabels`. */
   tool?: string;
+  /** The research method and procedure in the teacher's own words, often carried over from the plan. */
+  method?: string;
 };
 
 export type LessonStatus = 'done' | 'changed' | 'skipped';
@@ -64,7 +67,30 @@ export const referenceKinds: Record<ReferenceKind, { label: string; source: stri
   report: { label: '보고서·정책자료', source: '예: 발행 기관, 보고서 번호' },
   web: { label: '웹 자료', source: '예: 사이트명, URL, 접속일' },
 };
-export type Evidence = { lessons: Lesson[]; metrics: Metric[]; references?: Reference[] };
+/**
+ * A classroom photo. The image itself stays in this browser's photo store (and the backup), resized
+ * and re-encoded so location and camera details are gone; the project keeps only this description.
+ */
+export type Photo = {
+  id: string;
+  /** The lesson record the photo shows; empty until the teacher picks one. */
+  lessonId: string;
+  caption: string;
+  /** The day the photo was taken, from the photo's own data or the file date, as YYYY-MM-DD. */
+  takenAt: string;
+  width: number;
+  height: number;
+  /** Areas the teacher covered with a mosaic. */
+  masked: number;
+  /** The teacher checked that no face, name tag or school name identifies a student. */
+  checked: boolean;
+};
+export type Evidence = {
+  lessons: Lesson[]; metrics: Metric[]; references?: Reference[];
+  photos?: Photo[];
+  /** The teacher confirmed portrait consent for the people in the photos; reports show photos only then. */
+  photoConsent?: boolean;
+};
 export type Kind = 'plan' | 'report';
 export type DataTable = { title: string; headers: [string, string, string, string]; rows: [string, string, string, string][] };
 /** Rows a table may hold, as storage accepts. */
@@ -415,8 +441,10 @@ export function reportEvidence(evidence: Evidence, profileId: ProfileId = profil
   const coverage = planned.length ? (unrecorded.length ? ` 기록이 없는 계획 차시: ${unrecorded.join(', ')}.` : ' 계획한 차시마다 실행 기록이 있다.') : '';
   const days = lessons.filter(lesson => lesson.status !== 'skipped' && /^\d{4}-\d{2}-\d{2}$/.test(lesson.date)).map(lesson => lesson.date).sort();
   const period = days.length ? ` 실제 운영 기간(실행일 기준): ${formatDate(days[0])}${days.length > 1 && days.at(-1) !== days[0] ? `~${formatDate(days.at(-1)!)}` : ''}` : '';
+  const figures = exportablePhotos(evidence).length;
   const logs = lessons.length ? row('practice', '실제 수업 운영', [
     `등록한 실행 기록 ${lessons.length}건을 정리했다(계획대로 ${count('done')}건, 바꿔서 실행 ${count('changed')}건, 실행하지 못함 ${count('skipped')}건).${period}${coverage}`,
+    ...(figures ? [`수업 장면 사진 ${figures}장을 차시 순서로 실었다([그림 1]${figures > 1 ? `~[그림 ${figures}]` : ''}). 학생을 알아볼 수 있는 부분을 가리고 초상권 동의를 확인한 사진만 넣었다.`] : []),
   ], {
     title: '계획 대비 수업 실행 기록', headers: ['계획 차시', '실행일', '실제 활동', '관찰 내용'],
     rows: lessons.map(lesson => [
@@ -500,6 +528,8 @@ export const localDraftProvider: DraftProvider = {
     const lessonTotal = activities.rows.length;
     const standards = tidy(inputs.standards ?? '');
     const terms = termsParagraph(inputs);
+    // The teacher's own method text, kept paragraph by paragraph.
+    const method = (inputs.method ?? '').split('\n').map(line => tidy(line)).filter(Boolean);
     const band = gradeBandNote(inputs.grade);
     const taskNames = shape ? activities.rows.filter(cells => /^\d-가$/.test(cells[0])).map(cells => cells[1]) : chosen.tasks;
     const flow = `${taskNames.map((name, i) => `${i + 1}) ${name}`).join(', ')}`;
@@ -519,7 +549,7 @@ export const localDraftProvider: DraftProvider = {
     const plan = [
       row('need', '연구의 필요성', [design[1], `이 연구는 위 실태를 ${subject} 수업의 구체적인 학습 행동으로 보고, 차시별 수행과 돌아보기 기록을 모아 변화를 살피려 한다.`]),
       row('question', '연구 목적과 질문', [design[2], `연구 질문: ${question}`, subQuestions]),
-      row('design', '연구 대상과 설계', [design[0], ...(standards ? [`관련 성취기준: ${standards}`] : []), modelText, ...(band ? [band] : []), '학생 실태 진단 → 실천 과제 운영 → 검증과 성찰 순으로 진행할 계획이다.', ...(terms ? [terms] : [])]),
+      row('design', '연구 대상과 설계', [design[0], ...(standards ? [`관련 성취기준: ${standards}`] : []), modelText, ...method, ...(band ? [band] : []), '학생 실태 진단 → 실천 과제 운영 → 검증과 성찰 순으로 진행할 계획이다.', ...(terms ? [terms] : [])]),
       row('schedule', '수업 실천 과제와 일정', [scheduleText], activities),
       row('measure', '검증 계획', [`검사 도구: ${toolLabels[tool]}. ${toolSentence[tool]}`, '유효 인원과 결측 여부를 기록하고 학생 이름 대신 익명으로 요약한다.'], toolTable(tool, chosen, subject)),
       row('expected', '예상 효과', [`실천 과제를 거치며 학생들이 다음 목표에 가까운 수행을 보일 것으로 기대한다. ${tidy(inputs.goal)}`, '위 내용은 계획 단계의 예상이다. 실제 변화의 크기와 적용 범위는 사후 자료로 확인해 보고서에 쓴다.']),
@@ -527,7 +557,7 @@ export const localDraftProvider: DraftProvider = {
     const references = referenceTable(evidence);
     const report = [
       row('overview', '연구 배경과 목적', [design[1], design[2], `연구 질문: ${question}`, ...backgroundParagraphs(evidence)]),
-      row('method', '연구 설계와 방법', [reportContext, ...(standards ? [`관련 성취기준: ${standards}`] : []), `${modelText} 계획과 달라진 활동이 있으면 실제 수업 운영 기록에 그 이유를 함께 적었다.`, tool === 'usage' ? '검사 도구: 현장 적용 차시마다 자료 사용 관찰표로 학생이 자료를 쓰는 장면을 기록하도록 설계했다.' : `검사 도구: 사전·사후에 같은 ${toolLabels[tool]}${instrumentalJosa(toolLabels[tool])} 수행을 비교하도록 설계했다.`, ...(terms ? [terms] : [])]),
+      row('method', '연구 설계와 방법', [reportContext, ...(standards ? [`관련 성취기준: ${standards}`] : []), `${modelText} 계획과 달라진 활동이 있으면 실제 수업 운영 기록에 그 이유를 함께 적었다.`, ...method, tool === 'usage' ? '검사 도구: 현장 적용 차시마다 자료 사용 관찰표로 학생이 자료를 쓰는 장면을 기록하도록 설계했다.' : `검사 도구: 사전·사후에 같은 ${toolLabels[tool]}${instrumentalJosa(toolLabels[tool])} 수행을 비교하도록 설계했다.`, ...(terms ? [terms] : [])]),
       ...reportEvidence(evidence, profileId, plannedLessons(plan), inputs.count),
       references
         ? row('appendix', '참고 자료와 부록', [`본문에서 참고한 문헌은 다음과 같다. 검사 도구(${toolLabels[tool]})와 익명화한 수업 자료는 부록으로 붙인다.`], references)
@@ -713,7 +743,10 @@ export function plannedStatus(evidence: Evidence, planned: readonly string[]): R
   }));
 }
 
-const planPhrases = /[가-힣]*(?:예정이다|예정임|예정\.|할 계획이다|할 것이다|하겠다|기대된다|예상된다|것으로 예상한다)/g;
+// Syllables ending in ㄹ, as in 할·될·살필·높일 before “것이다”.
+const rieul = Array.from({ length: 399 }, (_, i) => String.fromCharCode(0xac00 + i * 28 + 8)).join('');
+/** Wording that reads like a plan: “예정이다”, “~할 것이다”, “하고자 한다”, “기대된다” and the like. */
+export const planPhrases = new RegExp(`[가-힣]*(?:예정이다|예정임|예정\\.|할 계획이다|[${rieul}] 것이다|하겠다|하고자 한다|기대된다|예상된다|것으로 예상한다)`, 'g');
 
 /**
  * Report sentences that still read like a plan. The planned period the teacher typed is skipped
@@ -765,6 +798,7 @@ export function chapterTitles(profileId: ProfileId): Record<Kind, readonly strin
 /** True when the teacher typed any lesson or measurement value. The unit alone does not count. */
 export function evidenceEntered(evidence: Evidence) {
   return evidence.lessons.some(lesson => Boolean(tidy(lesson.date) || tidy(lesson.activity) || tidy(lesson.observation) || tidy(lesson.note) || lesson.planned))
+    || Boolean(evidence.photos?.length)
     || (evidence.references ?? []).some(reference => [reference.author, reference.title, reference.note].some(value => Boolean(tidy(value))))
     || evidence.metrics.some(metric => [metric.label, metric.before, metric.beforeN, metric.after, metric.afterN, metric.missing].some(value => Boolean(tidy(value))) || metric.sameGroup);
 }
@@ -862,7 +896,7 @@ export const missingGuides: Record<string, string> = {
 
 export const researchFieldLabels: Record<keyof Research, string> = {
   title: '연구 제목', subject: '교과·영역', grade: '학년', count: '인원', baseline: '학생 실태', goal: '개선 목표', unit: '단원', period: '운영 기간',
-  model: '수업 모형', tasks: '실천 과제 수', perTask: '과제별 차시', standards: '관련 성취기준', terms: '용어 정의', tool: '검사 도구',
+  model: '수업 모형', tasks: '실천 과제 수', perTask: '과제별 차시', standards: '관련 성취기준', terms: '용어 정의', tool: '검사 도구', method: '연구 방법·절차',
 };
 
 /** An input as the teacher reads it: model and tool ids become their names. */
@@ -914,7 +948,9 @@ export function pageEstimate(profile: Pick<ContestProfile, 'pageLimit'>, draft: 
   const limit = profile.pageLimit;
   if (!limit) return null;
   const sections = draft[limit.kind].filter(section => limit.appendix || section.id !== 'appendix');
-  return { ...limit, estimate: estimatePages(sections) };
+  // Photos go only in the report, each with its caption.
+  const figures = limit.kind === 'report' ? exportablePhotos(draft.evidence).reduce((sum, photo) => sum + figureLines(photo), 0) : 0;
+  return { ...limit, estimate: Math.round((estimatePages(sections) + figures / pageModel.linesPerPage) * 10) / 10 };
 }
 
 /** What the project list calls a project. */

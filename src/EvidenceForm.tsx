@@ -3,6 +3,8 @@ import { blankLesson, blankMetric, blankReference, referenceKinds, unlinkedLesso
 import { toolLabels, toolMetric, type ToolId } from './content';
 import type { ContestProfile } from './competition';
 import { Field, objectParticle } from './Field';
+import { PhotoPanel } from './PhotoPanel';
+import type { Photo } from './research';
 
 function MetricFields({ metric, index, classSize, onChange, onRemove }: { metric: Metric; index: number; classSize: string; onChange: (metric: Metric) => void; onRemove: () => void }) {
   const update = <K extends keyof Metric>(key: K, value: Metric[K]) => onChange({ ...metric, [key]: value });
@@ -55,7 +57,7 @@ export function EvidenceForm({ profile, evidence, classSize, planned, tool, hasD
   onBackup: () => void;
 }) {
   // The last deleted record stays restorable until the next edit.
-  const [removed, setRemoved] = useState<{ list: 'lessons'; index: number; item: Lesson; label: string } | { list: 'metrics'; index: number; item: Metric; label: string } | { list: 'references'; index: number; item: Reference; label: string } | null>(null);
+  const [removed, setRemoved] = useState<{ list: 'lessons'; index: number; item: Lesson; label: string } | { list: 'metrics'; index: number; item: Metric; label: string } | { list: 'references'; index: number; item: Reference; label: string } | { list: 'photos'; index: number; item: Photo; label: string } | null>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (removed) undoButton.current?.focus(); }, [removed]);
   const change = (next: Evidence) => { setRemoved(null); onChange(next); };
@@ -71,13 +73,19 @@ export function EvidenceForm({ profile, evidence, classSize, planned, tool, hasD
     setRemoved({ list: 'references', index, item: references[index], label: `문헌 ${index + 1}` });
     onChange({ ...evidence, references: references.filter((_, i) => i !== index) });
   };
+  const removePhoto = (index: number) => {
+    const photos = evidence.photos ?? [];
+    setRemoved({ list: 'photos', index, item: photos[index], label: `사진 ${index + 1}` });
+    onChange({ ...evidence, photos: photos.filter((_, i) => i !== index) });
+  };
   const undoRemove = () => {
     if (!removed) return;
     const insert = <T,>(list: readonly T[], item: T) => [...list.slice(0, removed.index), item, ...list.slice(removed.index)];
     onChange(removed.list === 'lessons' ? { ...evidence, lessons: insert(evidence.lessons, removed.item) }
       : removed.list === 'metrics' ? { ...evidence, metrics: insert(evidence.metrics, removed.item) }
+      : removed.list === 'photos' ? { ...evidence, photos: insert(evidence.photos ?? [], removed.item) }
       : { ...evidence, references: insert(references, removed.item) });
-    const target = removed.list === 'lessons' ? `lesson-${removed.index}-planned` : removed.list === 'metrics' ? `metric-${removed.index}-label` : `reference-${removed.index}-author`;
+    const target = removed.list === 'lessons' ? `lesson-${removed.index}-planned` : removed.list === 'metrics' ? `metric-${removed.index}-label` : removed.list === 'photos' ? `photo-${removed.index}-caption` : `reference-${removed.index}-author`;
     setRemoved(null);
     requestAnimationFrame(() => document.getElementById(target)?.focus());
   };
@@ -124,7 +132,7 @@ export function EvidenceForm({ profile, evidence, classSize, planned, tool, hasD
         {stale.length > 0 && <p className="inline-note alert-note" id="stale-lessons">기록 {stale.map(lesson => evidence.lessons.indexOf(lesson) + 1).join(', ')}의 계획 차시({[...new Set(stale.map(lesson => lesson.planned))].join(', ')})가 지금 계획에 없습니다. 계획 차시를 다시 골라 주세요.</p>}
         {evidence.lessons.length === 0 && <div className="empty-box">등록한 실행 기록이 없습니다. ‘+ 기록 추가’로 실제 운영한 차시를 적어 주세요.</div>}
         {evidence.lessons.map((lesson, index) => <div className="lesson" key={lesson.id}>
-          <div className="lesson-head"><strong>기록 {index + 1}</strong><button type="button" className="text-button" aria-label={`기록 ${index + 1} 삭제`} onClick={() => removeLesson(index)}>삭제</button></div>
+          <div className="lesson-head"><strong>기록 {index + 1}{(evidence.photos ?? []).some(photo => photo.lessonId === lesson.id) && <span className="status-pill muted-pill lesson-photos">사진 {(evidence.photos ?? []).filter(photo => photo.lessonId === lesson.id).length}장</span>}</strong><button type="button" className="text-button" aria-label={`기록 ${index + 1} 삭제`} onClick={() => removeLesson(index)}>삭제</button></div>
           <div className="field-grid">
             <Field label="계획 차시" inputId={`lesson-${index}-planned`}>{id => <select id={id} value={lesson.planned} onChange={e => updateLesson(lesson.id, 'planned', e.target.value)}>
               <option value="">계획 외 활동</option>
@@ -146,6 +154,7 @@ export function EvidenceForm({ profile, evidence, classSize, planned, tool, hasD
           </ul>}
         </div>)}
       </section>
+      <PhotoPanel evidence={evidence} planned={planned} onChange={change} onRemove={removePhoto} />
       <section className="surface" aria-labelledby="reference-heading">
         <div className="card-heading"><div><h2 id="reference-heading" tabIndex={-1}>참고문헌</h2><p>실제로 읽고 참고한 문헌만 적어 주세요. ‘참고한 내용’을 적으면 보고서의 연구 배경에 출처와 함께 넣고, 목록은 참고 자료 절에 정리합니다.</p></div>
           <button id="add-reference" type="button" className="button light" disabled={references.length >= referenceLimit} onClick={() => change({ ...evidence, references: [...references, { ...blankReference, id: newId() }] })}>+ 문헌 추가</button></div>

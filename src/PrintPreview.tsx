@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { photoUrls } from './photoStore';
 import { createPortal } from 'react-dom';
 import { documentLabels, type ContestProfile } from './competition';
 import { researchTitle, type Draft, type Kind } from './research';
@@ -19,6 +20,19 @@ export function PrintPreview({ profile, draft, kind, stale, onClose }: {
   const title = researchTitle(draft.inputs);
   // The same paragraphs in the same order as the HWPX file, including the summary and contents pages.
   const { blocks } = documentOutline(draft, kind, profile.id as ProfileId);
+  const photoKey = blocks.flatMap(block => block.type === 'image' ? [block.id] : []).join('|');
+  const [urls, setUrls] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (!photoKey) return;
+    let made: Map<string, string> | null = null;
+    let cancelled = false;
+    photoUrls(photoKey.split('|')).then(found => {
+      if (cancelled) { found.forEach(url => URL.revokeObjectURL(url)); return; }
+      made = found;
+      setUrls(found);
+    }).catch(() => setUrls(new Map()));
+    return () => { cancelled = true; made?.forEach(url => URL.revokeObjectURL(url)); };
+  }, [photoKey]);
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -56,6 +70,10 @@ export function PrintPreview({ profile, draft, kind, stale, onClose }: {
           <thead><tr>{block.table.headers.map(cell => <th key={cell} scope="col">{cell}</th>)}</tr></thead>
           <tbody>{block.table.rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}</tbody>
         </table>;
+        if (block.type === 'image') return <figure key={index} className="paper-figure">
+          {urls.get(block.id) ? <img src={urls.get(block.id)} alt="" style={{ width: `${block.width}mm`, maxWidth: '100%' }} /> : <span className="paper-missing">사진 파일 없음</span>}
+          <figcaption>{block.caption}</figcaption>
+        </figure>;
         if (!block.text.trim()) return null;
         const className = [`paper-${block.marker.slice(7).toLowerCase().replace('_', '-')}`, block.pageBreak ? 'page-break' : ''].filter(Boolean).join(' ');
         const Tag = block.marker === 'STUDIO_TITLE' && index === 1 ? 'h1' : block.marker === 'STUDIO_HEADING' || block.marker === 'STUDIO_TOC_HEADER' ? 'h2' : block.marker === 'STUDIO_SUBHEAD' ? 'h3' : 'p';

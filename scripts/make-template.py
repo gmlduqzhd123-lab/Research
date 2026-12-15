@@ -17,8 +17,11 @@ MARKERS = [
     ('STUDIO_HEADING', 15, True, '#284A96'),
     ('STUDIO_BODY', 11, False, '#222C3B'),
     ('STUDIO_SUBHEAD', 10, True, '#354B71'),
+    ('STUDIO_FIGURE', 10, False, '#222C3B'),
 ]
 HEADER_MARKERS = {'STUDIO_HEADING', 'STUDIO_SUBHEAD', 'STUDIO_TOC_HEADER'}
+# Photos and their captions sit centred; a photo keeps to the caption below it.
+CENTERED_MARKERS = {'STUDIO_FIGURE'}
 FORMATS = {
     'studio': ('맑은 고딕', 150, 28, (6803, 6803, 5400, 5100, 2500, 2700)),
     'digital': ('바탕', 140, 20, (5669, 5669, 2835, 2835, 2835, 2835)),
@@ -47,10 +50,10 @@ for variant in variants:
             if variant == 'kfta' and marker == 'STUDIO_BODY':
                 paragraph_margins['intent'] = 1000
             paragraph_format = doc.styles.ensure_paragraph_format(
-                alignment='LEFT',
+                alignment='CENTER' if marker in CENTERED_MARKERS else 'LEFT',
                 margins=paragraph_margins,
                 line_spacing=line_spacing,
-                break_setting={'keep_with_next': marker in HEADER_MARKERS},
+                break_setting={'keep_with_next': marker in HEADER_MARKERS | CENTERED_MARKERS},
             )
             paragraph = doc.add_paragraph(marker, para_pr_id_ref=paragraph_format, inherit_style=False)
             paragraph.runs[-1].set_format(font=font, size=size, bold=bold, color=color if variant == 'studio' else '#000000')
