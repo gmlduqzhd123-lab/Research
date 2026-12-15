@@ -15,5 +15,9 @@ if (!script || !style) throw new Error('A built JavaScript bundle and stylesheet
 const code = (await readFile(resolve(dist, script[1]), 'utf8')).replace(/<\/script/gi, '<\\/script');
 const css = await readFile(resolve(dist, style[1]), 'utf8');
 html = html.replace(script[0], () => `<script type="module">${code}</script>`);
+// Site helpers (install, QR) and the web app manifest point at files beside the site; a file opened
+// from a disk has none of them, so they are left out instead of failing to load.
+html = html.replace(/\s*<script\b[^>]*\bsrc="\.\/ys-[^"]+\.js"[^>]*><\/script>/g, '');
+html = html.replace(/\s*<link\b[^>]*\brel="manifest"[^>]*>/g, '');
 html = html.replace(style[0], () => `<style>${css}</style>`);
 await writeFile(resolve(target), html, 'utf8');

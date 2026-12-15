@@ -161,7 +161,66 @@ test('AI 작업 폴더를 만들고, Claude의 제안을 검사·반영한 뒤 �
   await expect(page.locator('#peer-comments')).toContainText('Claude(AI)');
   await goToStep(page, /점검·출력/);
   await expect(page.locator('.download-item').nth(1).locator('button')).toBeEnabled();
+
+  // Writing the folder again sets Claude's earlier answer aside, so it is not read as the new one.
+  await page.locator('#ai-export').click();
+  await page.getByRole('dialog').getByRole('button', { name: '다시 쓰기' }).click();
+  await expect(page.locator('#ai-status')).toContainText('ai-suggestions-이전.json으로 이름을 바꿔 두었습니다');
+  const again = await folderFiles(page);
+  expect(Object.keys(again)).toContain('ai-suggestions-이전.json');
+  expect(Object.keys(again)).not.toContain('ai-suggestions.json');
+  expect(Buffer.from(again['CLAUDE.md']).toString('utf8')).toContain('ai-suggestions-이전.json');
+  await page.locator('#ai-load').click();
+  await expect(page.locator('#ai-status')).toContainText('아직 ai-suggestions.json이 없습니다');
   expect(outside).toEqual([]);
+});
+
+test('설치 없이 Claude 채팅에 요청을 붙여넣고, 받은 답을 붙여넣어 반영하고, AI 제안을 버릴 수 있다', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /점검·출력/);
+  await page.locator('#ai-chat-copy').click();
+  await expect(page.getByRole('dialog')).toContainText('사진은 넣지 않습니다');
+  await page.getByRole('dialog').getByRole('button', { name: '복사하기' }).click();
+  await expect(page.locator('#ai-status')).toContainText('채팅용 요청을 복사했습니다');
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain('Claude 채팅 요청');
+  const request = JSON.parse(copied.slice(copied.lastIndexOf('```json') + 7, copied.lastIndexOf('```')));
+  expect(request.evidence.photos).toEqual([]);
+  const practice = request.documents.report.find((item: { id: string }) => item.id === 'practice');
+  const original = practice.paragraphs.join('\n\n');
+  const answer = {
+    kind: 'research-studio-ai-suggestions', version: 1, requestId: request.id, profileId: request.profileId, createdAt: '2026-12-15T12:00:00Z',
+    sections: [{ kind: 'report', id: 'practice', base: practice.base, paragraphs: ['네 차시 동안 학생들은 모둠별로 의견을 나누었다.'], reason: '과거형 정리' }],
+    captions: [], notes: [],
+  };
+  // The answer as a chat gives it: a few words, then the JSON block.
+  await page.getByLabel('Claude의 답 붙여넣기').fill(`보고서 실천 절의 말투를 고쳤습니다.\n\n\`\`\`json\n${JSON.stringify(answer, null, 2)}\n\`\`\`\n앱에 붙여넣어 확인해 주세요.`);
+  await page.locator('#ai-chat-read').click();
+  const review = page.locator('dialog.ai-review');
+  await expect(review.locator('#ai-sections')).toContainText('과거형 정리');
+  await expect(review).not.toContainText('이전 폴더에 대한 제안');
+  await review.locator('#ai-review-apply').click();
+  await expect(page.locator('#document-content')).toHaveValue('네 차시 동안 학생들은 모둠별로 의견을 나누었다.');
+
+  // Throwing the suggestion away brings back the text from before it, not a fresh automatic text.
+  await page.locator('#ai-discard').click();
+  await page.getByRole('dialog').getByRole('button', { name: '버리기' }).click();
+  await expect(page.locator('#document-content')).toHaveValue(original);
+  await expect(page.locator('#ai-box')).toHaveCount(0);
+  await expect(page.locator('.outline button .outline-ai')).toHaveCount(0);
+  await goToStep(page, /점검·출력/);
+  await expect(page.locator('.download-item').nth(1).locator('button')).toBeEnabled();
+
+  // Text that holds no suggestions says so, and a browser that will not copy shows the request instead.
+  await page.getByLabel('Claude의 답 붙여넣기').fill('고쳤습니다!');
+  await page.locator('#ai-chat-read').click();
+  await expect(page.locator('#ai-status')).toContainText('AI 제안(JSON)을 찾지 못했습니다');
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('denied')); });
+  await page.locator('#ai-chat-copy').click();
+  await page.getByRole('dialog').getByRole('button', { name: '복사하기' }).click();
+  await expect(page.locator('#ai-chat-request')).toHaveValue(/Claude 채팅 요청/);
 });
 
 test('폴더에 쓸 수 없는 브라우저는 ZIP으로 내려받고, 제안 파일을 직접 고른다', async ({ page }) => {

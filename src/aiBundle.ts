@@ -54,6 +54,12 @@ export function sourceFromProject(project: Project, profile: ContestProfile, req
   };
 }
 
+/** Where Claude's answer to the previous request goes when the work folder is written again. */
+export const previousSuggestions = 'ai-suggestions-이전.json';
+
+/** The version-history reason of the draft kept just before AI suggestions were applied. */
+export const aiHistoryReason = 'AI 제안 반영 전';
+
 export type AiChoice = { sections: ReadonlySet<string>; captions: ReadonlySet<string>; notes: boolean };
 export const sectionKey = (kind: Kind, id: string) => `${kind}:${id}`;
 
@@ -81,7 +87,7 @@ export function applyAiSuggestions(project: Project, suggestions: AiSuggestions,
     ? { ...evidence, photos: evidence.photos.map(photo => captions.has(photo.id) ? { ...photo, caption: captions.get(photo.id)! } : photo) } : evidence;
   taken.captions = (project.evidence.photos ?? []).filter(photo => captions.has(photo.id)).length;
   draft = { ...draft, evidence: recaption(draft.evidence) };
-  let next: Project = { ...replaceDraft(project, draft, 'AI 제안 반영 전', receivedAt), evidence: recaption(project.evidence) };
+  let next: Project = { ...replaceDraft(project, draft, aiHistoryReason, receivedAt), evidence: recaption(project.evidence) };
   const notes = suggestions.notes.filter(note => draft[note.kind].some(item => item.id === note.sectionId));
   if (choice.notes && notes.length) {
     const reviews = next.reviews ?? [];
@@ -103,31 +109,75 @@ export function confirmAiSection(section: Section): Section {
   return rest;
 }
 
+/**
+ * The section as it was just before the latest AI suggestions were applied, from the version history,
+ * or null when that version has since left the history.
+ */
+export function sectionBeforeAi(project: Pick<Project, 'history'>, kind: Kind, id: string): Section | null {
+  for (const version of project.history) {
+    if (version.reason !== aiHistoryReason) continue;
+    const before = version.draft?.[kind].find(item => item.id === id);
+    if (before) return before;
+  }
+  return null;
+}
+
+/** Puts back the text from before the AI suggestion; the table stays as the current evidence made it. */
+export function discardAiSection(current: Section, before: Section): Section {
+  const { ai: _ai, basis: _basis, ...rest } = current;
+  return {
+    ...rest, paragraphs: before.paragraphs, edited: before.edited,
+    ...(before.basis !== undefined ? { basis: before.basis } : {}), ...(before.ai ? { ai: true } : {}),
+  };
+}
+
+/**
+ * The JSON part of an answer pasted from a Claude chat: a ```json block when there is one (the one
+ * holding the suggestions kind first), otherwise the text from the first brace to the last.
+ */
+export function extractSuggestions(text: string): string | null {
+  const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].map(match => match[1].trim());
+  const block = blocks.find(item => item.includes(aiSuggestionsKind)) ?? blocks.find(item => item.startsWith('{'));
+  if (block) return block;
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  return start >= 0 && end > start ? text.slice(start, end + 1) : null;
+}
+
 const lines = (items: readonly string[]) => items.filter(Boolean).join('\n');
 
 /**
  * The folder's CLAUDE.md. Claude Code reads it when it starts in the folder, so the rules travel with
  * the work and always match the app version that wrote it.
  */
-export function aiGuide(request: AiRequest, options: { checker: boolean; photos: number }) {
+export function aiGuide(request: AiRequest, options: { checker: boolean; photos: number; chat?: boolean }) {
+  const chat = Boolean(options.chat);
   const { contest } = request;
   const labels = contest.labels;
   const chapters = (kind: Kind) => request.documents[kind].map((item, index) => `  - \`${item.id}\` ${index + 1}. ${item.title}${item.edited ? ' (선생님이 직접 고친 절)' : ''}`).join('\n');
   const limit = contest.pageLimit ? `- 분량: ${labels[contest.pageLimit.kind]} ${contest.pageLimit.basis}` : '';
-  return `# 연구대회 작업실 · AI 작업 폴더
-
-이 폴더는 ‘연구대회 작업실’ 앱이 만든 AI 작업 폴더입니다. 선생님의 **${contest.title}(${contest.edition})** ${labels.plan}·${labels.report} 초안을 함께 다듬습니다.
-앱은 이 폴더의 \`${aiFiles.suggestions}\`만 읽습니다. 다른 파일은 고치지 마세요.
-
-## 파일
+  const files = chat
+    ? `## 자료
+- 이 글 맨 끝의 \`${aiFiles.request}\` 코드 블록: 연구 정보(inputs), 실행 기록·사전·사후 집계·참고문헌(evidence), 계획서·보고서 초안의 절(documents), 대회 기준(contest)
+- 사진은 보내지 않았습니다. 사진 설명(captions)은 빈 배열로 두세요.
+`
+    : `## 파일
 - \`${aiFiles.request}\`: 연구 정보(inputs), 실행 기록·사전·사후 집계·참고문헌(evidence), 계획서·보고서 초안의 절(documents), 대회 기준(contest)
 ${options.photos ? `- \`photos/\`: 선생님이 얼굴을 가리고 확인한 수업 사진 ${options.photos}장. evidence.photos에 사진마다 id, file, 연결된 차시가 있습니다.\n` : ''}${options.checker ? `- \`${aiFiles.checker}\`: 제안 파일 검사 도구(Node.js 필요)\n- \`${aiFiles.server}\`: Claude 데스크톱 앱에 연결하는 도구 서버(선택)\n` : ''}- \`${aiFiles.suggestions}\`: 여기에 제안을 저장합니다. 없으면 새로 만드세요.
+- \`${previousSuggestions}\`(있을 때): 이 폴더를 다시 쓰기 전 요청에 대한 답입니다. 앱은 읽지 않습니다. 고치지 말고 필요하면 참고만 하세요.
+`;
+  return `# 연구대회 작업실 · ${chat ? 'Claude 채팅 요청' : 'AI 작업 폴더'}
 
+${chat ? `‘연구대회 작업실’ 앱이 만든 요청입니다. 선생님의 **${contest.title}(${contest.edition})** ${labels.plan}·${labels.report} 초안을 함께 다듬습니다.
+앱은 답에 담긴 제안 JSON 하나만 읽습니다.` : `이 폴더는 ‘연구대회 작업실’ 앱이 만든 AI 작업 폴더입니다. 선생님의 **${contest.title}(${contest.edition})** ${labels.plan}·${labels.report} 초안을 함께 다듬습니다.
+앱은 이 폴더의 \`${aiFiles.suggestions}\`만 읽습니다. 다른 파일은 고치지 마세요.`}
+
+${files}
 ## 선생님과 할 수 있는 일
 선생님이 고른 일만 하세요. 고르지 않았으면 아래 목록을 보여 주고 무엇을 할지 물어보세요.
 1. **보고서 말투 고치기**: ${labels.report}에 남은 계획 표현(‘~할 것이다’, ‘~예정이다’, ‘~하고자 한다’)을 실제로 한 일의 과거형으로 바꿉니다.
 2. **실천 과정·결과·결론 다듬기**: 실행 기록(evidence.lessons)과 집계(evidence.metrics)에 있는 사실과 숫자만으로 문장을 더 분명하게 씁니다.
-3. **사진 설명 쓰기**: photos/의 사진을 보고 수업 장면을 한 문장(40자 안팎)으로 씁니다. 앱이 그림 번호·차시·날짜를 앞에 붙이므로 장면만 쓰세요.
+3. **사진 설명 쓰기**: ${chat ? '채팅에는 사진을 보내지 않았으므로 할 수 없습니다. 선생님께 AI 작업 폴더로 하도록 안내하세요.' : 'photos/의 사진을 보고 수업 장면을 한 문장(40자 안팎)으로 씁니다. 앱이 그림 번호·차시·날짜를 앞에 붙이므로 장면만 쓰세요.'}
 4. **심사 기준 점검**: 아래 심사 기준에 비추어 절마다 보완할 점을 notes로 남깁니다. 본문은 바꾸지 않습니다.
 5. **계획서 다듬기**: ${labels.plan}의 문장을 읽기 쉽게 고칩니다. 계획서는 앞으로 할 일이므로 계획 표현을 써도 됩니다.
 
@@ -151,7 +201,7 @@ ${chapters('plan')}
 - ${labels.report}(kind: "report")
 ${chapters('report')}
 
-## 제안 파일 형식 · ${aiFiles.suggestions}
+## ${chat ? '제안 JSON 형식' : `제안 파일 형식 · ${aiFiles.suggestions}`}
 \`\`\`json
 {
   "kind": "${aiSuggestionsKind}",
@@ -173,8 +223,21 @@ ${chapters('report')}
 - 쓰지 않는 항목은 빈 배열로 두세요. 바꾸지 않는 절은 넣지 마세요.
 - paragraphs는 그 절의 **전체** 본문입니다. 고친 문단만 넣으면 나머지 문단이 사라집니다.
 
-## 저장한 뒤
+${chat ? `## 답하는 방법
+1. 무엇을 고쳤는지 짧게 설명하고, 제안 전체를 \`\`\`json 코드 블록 **하나**에 담아 답하세요. 파일을 만들 수 있는 환경이면 \`${aiFiles.suggestions}\` 파일로도 주세요.
+2. 선생님께 이렇게 안내하세요: “코드 블록을 복사해 앱의 ‘점검·출력’ 단계 → ‘Claude와 함께 다듬기’ → ‘Claude 채팅으로 하기’의 답 칸에 붙여넣고 ‘답 읽기’를 누르세요. 반영한 절은 직접 읽고 ‘확인 완료’를 눌러야 내려받을 수 있습니다.”
+` : `## 저장한 뒤
 ${options.checker ? `1. \`node ${aiFiles.checker}\`를 실행해 검사하세요. 오류를 모두 고치고, 경고는 읽고 필요하면 고친 뒤 다시 검사하세요. Node.js가 없으면 이 단계는 건너뜁니다.\n2.` : '1.'} 선생님께 이렇게 안내하세요: “앱의 ‘점검·출력’ 단계 → ‘Claude와 함께 다듬기’ → ‘AI 제안 불러오기’를 누르고, 반영할 항목을 골라 주세요. 반영한 절은 직접 읽고 ‘확인 완료’를 눌러야 내려받을 수 있습니다.”
+`}`;
+}
+
+/** The whole chat request: the guide, then the request as a JSON block the chat can read. */
+export function aiChatPrompt(request: AiRequest) {
+  return `${aiGuide(request, { checker: false, photos: 0, chat: true })}
+## ${aiFiles.request}
+\`\`\`json
+${JSON.stringify(request)}
+\`\`\`
 `;
 }
 

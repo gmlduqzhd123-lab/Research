@@ -1,4 +1,5 @@
 import { aiFiles } from './aiCheck';
+import { previousSuggestions } from './aiBundle';
 
 /**
  * Where an AI work folder goes. Chrome and Edge on a computer can write into a folder the teacher
@@ -75,13 +76,23 @@ async function writeFile(folder: FileSystemDirectoryHandle, path: string, data: 
 
 /**
  * Writes the work files. Photos from an earlier round are cleared first so a photo the teacher has
- * since taken out does not stay behind; Claude's earlier answer stays, and the app tells it apart.
+ * since taken out does not stay behind. Claude's answer to the earlier request is kept under another
+ * name, so neither the app nor Claude takes it for the answer to this one.
+ * Returns whether an earlier answer was set aside.
  */
 export async function writeFolder(handle: FolderHandle, key: string, files: readonly AiFile[]) {
   if (!await allowed(handle)) throw new Error('폴더에 쓸 권한을 받지 못했습니다. 다시 눌러 권한을 허용해 주세요.');
   await handle.removeEntry('photos', { recursive: true }).catch(() => undefined);
+  let setAside = false;
+  const earlier = await handle.getFileHandle(aiFiles.suggestions).then(file => file.getFile(), () => null);
+  if (earlier) {
+    await writeFile(handle, previousSuggestions, await earlier.text());
+    await handle.removeEntry(aiFiles.suggestions);
+    setAside = true;
+  }
   for (const file of files) await writeFile(handle, file.path, file.data);
   await rememberFolder(key, handle).catch(() => undefined);
+  return setAside;
 }
 
 /** Claude's answer in the folder, or null when it has not written one yet. */

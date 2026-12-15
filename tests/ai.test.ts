@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { aiReviewer, aiSuggestionsKind, checkAiSuggestions, numbersIn, readAiRequest, readAiSuggestions, sourceFromRequest, unknownNumbers, type AiSuggestions } from '../src/aiCheck';
-import { aiGuide, aiSettings, applyAiSuggestions, confirmAiSection, makeAiRequest, sectionKey, sourceFromProject } from '../src/aiBundle';
+import { aiChatPrompt, aiGuide, aiSettings, applyAiSuggestions, confirmAiSection, discardAiSection, extractSuggestions, makeAiRequest, previousSuggestions, sectionBeforeAi, sectionKey, sourceFromProject } from '../src/aiBundle';
 import { checkTexts } from '../src/aiTool';
 import { getProfile } from '../src/competition';
 import { aiSections, carryEdits, exampleEvidence, exampleResearch, newProject, regenerate, sectionBasis, type Photo, type Project } from '../src/research';
@@ -147,4 +147,53 @@ test('applies only chosen suggestions, keeps the old draft and marks AI text unt
   const checked = confirmAiSection(practice);
   assert.equal(checked.ai, undefined);
   assert.equal(checked.edited, true);
+});
+
+test('the chat request carries the guide and the data in one text, without photos or file steps', () => {
+  const request = makeAiRequest(project(), profile, 'req-chat');
+  request.evidence.photos = [];
+  const text = aiChatPrompt(request);
+  assert.match(text, /Claude 채팅 요청/);
+  assert.match(text, /사실을 만들지 마세요/);
+  assert.match(text, /```json 코드 블록 \*\*하나\*\*/);
+  assert.ok(!text.includes('tools/research-studio-check.mjs'));
+  assert.ok(!text.includes('photos/'));
+  assert.ok(!text.includes(previousSuggestions));
+  // The request rides at the end as JSON the chat can read back exactly.
+  const block = text.slice(text.lastIndexOf('```json') + 7, text.lastIndexOf('```')).trim();
+  assert.equal(readAiRequest(block).id, 'req-chat');
+  // The folder guide is unchanged by the chat option and names the set-aside answer.
+  const guide = aiGuide(request, { checker: true, photos: 1 });
+  assert.match(guide, /# 연구대회 작업실 · AI 작업 폴더/);
+  assert.ok(guide.includes(previousSuggestions));
+});
+
+test('finds the suggestions in a pasted chat answer', () => {
+  const json = JSON.stringify({ kind: aiSuggestionsKind, version: 1, requestId: 'r', profileId: id, createdAt: 'now', sections: [] });
+  assert.equal(extractSuggestions(`보고서 말투를 고쳤습니다.\n\n\`\`\`json\n${json}\n\`\`\`\n확인해 주세요.`), json);
+  // A block of other JSON before it does not win, and a bare answer still reads.
+  assert.equal(extractSuggestions(`예시: \`\`\`json\n{"a":1}\n\`\`\`\n답:\n\`\`\`\n${json}\n\`\`\``), json);
+  assert.equal(extractSuggestions(`여기 있습니다 ${json} 끝`), json);
+  assert.equal(extractSuggestions('JSON이 없습니다'), null);
+  assert.equal(readAiSuggestions(extractSuggestions(`\`\`\`json\n${json}\n\`\`\``)!).matched, true);
+});
+
+test('discarding an AI suggestion puts back the text from before it, keeping the current table', () => {
+  const before = project();
+  const original = before.draft!.report.find(item => item.id === 'practice')!;
+  const request = makeAiRequest(before, profile, 'req-1');
+  const file = suggestions(request, { sections: [{ kind: 'report', id: 'practice', paragraphs: ['AI 문장'] }] });
+  const { project: after } = applyAiSuggestions(before, file, { sections: new Set([sectionKey('report', 'practice')]), captions: new Set(), notes: false }, 'r1');
+  const current = after.draft!.report.find(item => item.id === 'practice')!;
+  const previous = sectionBeforeAi(after, 'report', 'practice');
+  assert.deepEqual(previous!.paragraphs, original.paragraphs);
+  const table = { headers: ['가'], rows: [['나']] };
+  const restored = discardAiSection({ ...current, table } as typeof current, previous!);
+  assert.deepEqual(restored.paragraphs, original.paragraphs);
+  assert.equal(restored.ai, undefined);
+  assert.equal(restored.edited, original.edited);
+  assert.equal(restored.basis, original.basis);
+  assert.deepEqual(restored.table, table);
+  // Once that version has left the history there is nothing to put back.
+  assert.equal(sectionBeforeAi({ history: [] }, 'report', 'practice'), null);
 });
