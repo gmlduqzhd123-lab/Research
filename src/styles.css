@@ -513,3 +513,11 @@ body.has-preview { overflow: hidden; }
 .outline-ai { font-style: normal; font-weight: 800; color: #5b3cc4; font-size: 10px; letter-spacing: .3px; margin-right: 3px; border: 1px solid #c9bdf2; border-radius: 4px; padding: 0 3px; }
 .ai-box { border-color: #d9d0f5; background: #f7f4ff; color: #33256e; }
 .ai-numbers { margin: 0 0 10px; font-size: 13px; }
+.ai-chat { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+.ai-chat h3 { margin: 0; font-size: 16px; }
+.ai-chat h3 small { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.ai-chat label { margin-top: 8px; font-size: 14px; font-weight: 600; }
+.ai-chat textarea { width: 100%; box-sizing: border-box; border: 1px solid #d3dcec; border-radius: 8px; padding: 9px 10px; font: inherit; font-size: 13px; line-height: 1.55; }
+.ai-chat #ai-chat-request { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.ai-chat .ai-actions { margin-top: 6px; }
+.step-loading { margin: 32px auto; text-align: center; color: var(--muted); font-size: 14px; }

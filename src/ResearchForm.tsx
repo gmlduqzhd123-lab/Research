@@ -1,9 +1,11 @@
-import { useId, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useId, useState, type FormEvent } from 'react';
 import type { Reference, Research } from './research';
-import { PlanImport } from './PlanImport';
 import { isMaterialsContest, type ContestProfile } from './competition';
 import { Field } from './Field';
 import { defaultTool, lessonModel, lessonModels, subjectOptions, toolId, toolIds, toolLabels } from './content';
+
+// The plan import dialog and its HWPX/DOCX reader load when the teacher opens it.
+const PlanImport = lazy(() => import('./PlanImport').then(module => ({ default: module.PlanImport })));
 
 export function ResearchForm({ profile, values, errors, onChange, onExample, onFullExample, onSubmit, onImport }: {
   profile: ContestProfile;
@@ -65,7 +67,7 @@ export function ResearchForm({ profile, values, errors, onChange, onExample, onF
           <Field label="용어 정의" wide>{id => <textarea id={id} rows={2} maxLength={1000} value={values.terms ?? ''} placeholder={'한 줄에 하나씩 “용어: 뜻”으로 적어 주세요.\n예: 근거 기반 설명: 관찰 기록을 들어 자기 주장을 말하는 것'} onChange={e => onChange('terms', e.target.value)} />}</Field>
         </div>
       </details>
-      {importing && <PlanImport values={values} onClose={() => { setImporting(false); requestAnimationFrame(() => document.getElementById('open-plan-import')?.focus()); }} onApply={(patch, references) => { setImporting(false); onImport(patch, references); }} />}
+      {importing && <Suspense fallback={null}><PlanImport values={values} onClose={() => { setImporting(false); requestAnimationFrame(() => document.getElementById('open-plan-import')?.focus()); }} onApply={(patch, references) => { setImporting(false); onImport(patch, references); }} /></Suspense>}
       <div className="form-actions"><button id="generate-draft" className="button primary" type="submit">{isMaterialsContest(profile.id) ? '계획서·설명서' : '계획서·보고서'} 초안 만들기 <span aria-hidden="true">→</span></button></div>
   </form>;
 }

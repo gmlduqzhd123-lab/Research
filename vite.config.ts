@@ -64,6 +64,9 @@ export default defineConfig(({ mode }) => {
     base: './',
     assetsInclude: ['**/*.hwpx'],
     plugins: [react(), ...(portable ? [] : [serviceWorker(), faceDetector(), connectPolicy()])],
-    build: portable ? { outDir: 'dist-portable', rollupOptions: { output: { inlineDynamicImports: true } } } : undefined,
+    build: portable
+      ? { outDir: 'dist-portable', rollupOptions: { output: { inlineDynamicImports: true } } }
+      // React changes far less often than the app, so a returning teacher keeps it across app updates.
+      : { rollupOptions: { output: { manualChunks: (id: string) => /node_modules\/(react|react-dom|scheduler)\//.test(id) ? 'react' : undefined } } },
   };
 });

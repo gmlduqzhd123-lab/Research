@@ -157,7 +157,7 @@ export function VersionPanel({ draft, history, kindNames, onRestore, onClose }: 
 
 type SectionComment = ReturnType<typeof sectionComments>[number];
 
-export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onConfirmReview, onEditTable, onRevertTable, onTakeReviewTable, legacy, onRenewLegacy, comments, onResolveComment, onConfirmAi, aiNumbers, onSetup, onEvidence }: {
+export function DraftEditor({ profile, draft, kind, sectionId, historyCount, summaryOpen, onSummary, onSummaryEdit, onHistory, onKind, onSelect, onEdit, onRevert, onConfirmReview, onEditTable, onRevertTable, onTakeReviewTable, legacy, onRenewLegacy, comments, onResolveComment, onConfirmAi, onDiscardAi, aiNumbers, onSetup, onEvidence }: {
   profile: ContestProfile;
   historyCount: number; onHistory: () => void;
   summaryOpen: boolean; onSummary: () => void; onSummaryEdit: (index: number, value: string | null) => void;
@@ -168,7 +168,7 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
   legacy: readonly { kind: Kind; id: string; title: string; edited: boolean }[]; onRenewLegacy: () => void;
   comments: (sectionId: string) => SectionComment[]; onResolveComment: (reviewId: string, index: number, resolved: boolean) => void;
   /** Marks AI text as read by the teacher; `aiNumbers` lists numbers in a text that the teacher's data does not hold. */
-  onConfirmAi: (sectionId: string) => void; aiNumbers: (text: string) => string[];
+  onConfirmAi: (sectionId: string) => void; onDiscardAi: (sectionId: string) => void; aiNumbers: (text: string) => string[];
   onSetup: () => void; onEvidence: () => void;
 }) {
   const sections = draft[kind];
@@ -215,11 +215,11 @@ export function DraftEditor({ profile, draft, kind, sectionId, historyCount, sum
           const numbers = aiNumbers(section.paragraphs.join('\n'));
           return <div className="recheck-box ai-box" id="ai-box" role="region" aria-labelledby="ai-box-heading">
             <h4 id="ai-box-heading">Claude가 제안한 문장입니다</h4>
-            <p>실행 기록과 집계에 없는 사실·학생 반응·숫자가 들어가지 않았는지 읽어 주세요. 필요하면 바로 아래에서 고친 뒤 ‘확인 완료’를 누르면 이 문서를 내려받을 수 있습니다.</p>
+            <p>실행 기록과 집계에 없는 사실·학생 반응·숫자가 들어가지 않았는지 읽어 주세요. 필요하면 바로 아래에서 고친 뒤 ‘확인 완료’를 누르면 이 문서를 내려받을 수 있습니다. ‘AI 제안 버리기’는 반영하기 전 문장으로 돌아갑니다.</p>
             {numbers.length > 0 && <p className="ai-numbers"><strong>기록에서 찾지 못한 숫자:</strong> {numbers.join(', ')}</p>}
             <div className="recheck-actions">
               <button type="button" className="button light" id="ai-confirm" onClick={() => onConfirmAi(section.id)}>확인 완료</button>
-              <button type="button" className="text-button" onClick={() => onRevert(section.id)}>자동 문안으로 되돌리기</button>
+              <button type="button" className="text-button" id="ai-discard" onClick={() => onDiscardAi(section.id)}>AI 제안 버리기</button>
             </div>
           </div>;
         })()}

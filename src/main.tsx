@@ -1,20 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ContestBar, SetupGuide, type SavedState } from './ContestBar';
 import { useConfirm } from './ConfirmDialog';
 import { AccessGate } from './AccessGate';
 import { DraftEditor, VersionPanel } from './DraftEditor';
-import { EvidenceForm } from './EvidenceForm';
-import { ExportPanel } from './ExportPanel';
 import { ResearchForm } from './ResearchForm';
 import { ProjectMenu } from './ProjectMenu';
-import { ReviewMode } from './ReviewMode';
 import { addReview, makeReviewRequest, parseReviewFile, sectionComments, setCommentResolved, type ReviewRequest } from './review';
 import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
-import { PrintPreview } from './PrintPreview';
-import { aiSections, automaticDraft, markStat, statsSummary, researchTitle, acceptReview, editBasis, contestProgress, projectProgress, changedFields, regenerate, relinkLessons, automaticSection, tableBasis, legacySections, referenceLimit, type Reference, type DataTable, type Draft, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { aiSections, markStat, statsSummary, researchTitle, acceptReview, editBasis, contestProgress, projectProgress, changedFields, regenerate, relinkLessons, automaticSection, tableBasis, legacySections, referenceLimit, type Reference, type DataTable, type Draft, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { activeProjectPreference, allBackupPreference, backupPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
 import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
@@ -22,31 +18,18 @@ import { defaultSlot, deleteProject, isBlankProject, listAllProjects, listProjec
 import { defaultTool, toolId } from './content';
 import { exportablePhotos } from './photos';
 import { getPhotos, photoFiles, photoIds, prunePhotos, restorePhotoFiles } from './photoStore';
-import { aiFiles, numbersIn, readAiSuggestions, unknownNumbers, type AiSource, type AiSuggestions } from './aiCheck';
-import { aiGuide, aiPendingLabels, aiReadme, aiSettings, applyAiSuggestions, confirmAiSection, makeAiRequest, sourceFromProject, type AiChoice } from './aiBundle';
-import { folderSupported, makeZip, pickFolder, readFolderSuggestions, savedFolder, writeFolder, type AiFile } from './aiFolder';
-import { AiPanel } from './AiPanel';
-import { AiReview } from './AiReview';
+import { readAiSuggestions } from './aiCheck';
+import { useClaude } from './useClaude';
 import './styles.css';
 
-const aiRequestPreference = (key: string) => `research-studio-ai-request-${key}`;
-
-/**
- * The check tool and the tool server Claude runs in the folder, from this site. The single-file
- * offline copy has no site to fetch them from, and the folder works without them.
- */
-async function loadAiTools() {
-  if (import.meta.env.MODE === 'portable') return null;
-  try {
-    const fetchText = async (name: string) => {
-      const response = await fetch(new URL(`claude/${name}`, document.baseURI));
-      if (!response.ok) throw new Error(String(response.status));
-      return response.text();
-    };
-    const [checker, server] = await Promise.all([fetchText('research-studio-check.mjs'), fetchText('research-studio-mcp.mjs')]);
-    return { checker, server };
-  } catch { return null; }
-}
+// Later steps and dialogs load on first use, and right after the first screen is up.
+const loadEvidence = () => import('./EvidenceForm');
+const loadExport = () => import('./ExportPanel');
+const EvidenceForm = lazy(() => loadEvidence().then(module => ({ default: module.EvidenceForm })));
+const ExportPanel = lazy(() => loadExport().then(module => ({ default: module.ExportPanel })));
+const ReviewMode = lazy(() => import('./ReviewMode').then(module => ({ default: module.ReviewMode })));
+const PrintPreview = lazy(() => import('./PrintPreview').then(module => ({ default: module.PrintPreview })));
+const stepFallback = <p className="step-loading" role="status">화면을 불러오는 중…</p>;
 
 const steps = [
   { id: 'setup', label: '연구 정보' },
@@ -124,18 +107,6 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   }, []);
   const inputFile = useRef<HTMLInputElement>(null);
   const openedSaved = useRef(false);
-  const aiKey = `${profileId}|${slot}`;
-  const [aiFolder, setAiFolder] = useState<Awaited<ReturnType<typeof savedFolder>>>(undefined);
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiStatus, setAiStatus] = useState('');
-  const [aiReview, setAiReview] = useState<{ suggestions: AiSuggestions; source: AiSource } | null>(null);
-  const closeAiReview = useCallback(() => setAiReview(null), []);
-  useEffect(() => {
-    let active = true;
-    setAiFolder(undefined);
-    if (folderSupported()) savedFolder(aiKey).then(handle => { if (active) setAiFolder(handle); });
-    return () => { active = false; };
-  }, [aiKey]);
 
   useEffect(() => {
     // Continue where the teacher left off once the saved project arrives.
@@ -180,11 +151,25 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   }, [ready, project, setProject]);
 
   useEffect(() => {
+    if (!ready) return;
+    const timer = window.setTimeout(() => { void loadEvidence(); void loadExport(); }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [ready]);
+
+  useEffect(() => {
     if (!focusTarget) return;
-    const target = document.getElementById(focusTarget);
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: 'nearest' });
-    setFocusTarget('');
+    // A step that loads on first use shows its target a moment later, so look again for up to 2 s.
+    let frame = 0;
+    let tries = 0;
+    const attempt = () => {
+      const target = document.getElementById(focusTarget);
+      if (!target && tries++ < 120) { frame = requestAnimationFrame(attempt); return; }
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest' });
+      setFocusTarget('');
+    };
+    attempt();
+    return () => cancelAnimationFrame(frame);
   }, [focusTarget]);
 
   const changes = changedFields(project.draft, project.inputs, project.evidence);
@@ -206,17 +191,9 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     .sort((a, b) => a.slot === defaultSlot(profileId) ? -1 : b.slot === defaultSlot(profileId) ? 1 : 0);
   const allEntries = { ...savedProjects, [profileId]: contestProgress(projects) };
   const allFindings = scanProject(project.inputs, project.evidence, project.draft, labels);
-  // Numbers AI text may use: the teacher's data, the text the teacher wrote and the automatic text.
-  const aiFacts = useMemo(() => {
-    const draft = project.draft;
-    if (!draft || !aiSections(draft).length) return new Set<string>();
-    let automatic: unknown = null;
-    try { automatic = automaticDraft(draft.inputs, draft.evidence, profileId, draft); } catch { /* Older inputs keep their checks to the data itself. */ }
-    const own = (['plan', 'report'] as const).map(item => draft[item].filter(section => !section.ai));
-    return numbersIn(JSON.stringify([draft.inputs, draft.evidence, own, automatic, getProfile(profileId).pageLimit ?? null]));
-  }, [project.draft, profileId]);
   // Only caution-level findings can be marked as not identifying; certain ones always stay.
   const findings = allFindings.filter(item => item.level === 'high' || !project.ignoredFindings.includes(findingKey(item)));
+  const claude = useClaude({ project, setProject, profileId, slot, kind, changes, findings, ask, setNotice, openSection, setUndo });
   const ignoredCount = allFindings.length - findings.length;
   const backupAge = lastBackup ? Date.now() - Date.parse(lastBackup) : Infinity;
   const showBackupReminder = ready && hasDraft && !reminderClosed && persisted !== true && !(backupAge < 7 * 24 * 60 * 60 * 1000);
@@ -605,124 +582,6 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     setNotice('검토 요청 파일을 내려받았습니다. 동료가 이 앱의 프로젝트 메뉴 ‘백업 불러오기’로 열고 의견 파일을 보내 주면, 같은 메뉴로 불러와 절마다 확인할 수 있습니다. 파일에는 계획서·보고서 본문만 담겼습니다.');
   }
 
-  /**
-   * Writes the AI work folder, or a ZIP where the browser cannot write folders. Certain identifying
-   * details stop it, as they stop a review request, and the teacher confirms what leaves the browser.
-   */
-  async function exportAi(newFolder: boolean) {
-    if (!project.draft || aiBusy) return;
-    if (changes.inputs || changes.evidence) {
-      setAiStatus('바꾼 연구 정보나 실행 기록을 먼저 초안에 반영해 주세요. Claude는 지금 초안을 보고 제안합니다.');
-      return;
-    }
-    const certain = findings.filter(item => item.level === 'high');
-    if (certain.length) {
-      setAiStatus(`확실한 식별 정보 ${certain.length}건(${certain.slice(0, 3).map(item => item.match).join(', ')})이 남아 있어 AI 작업 폴더를 만들지 않았습니다. 지운 뒤 다시 시도해 주세요.`);
-      return;
-    }
-    const folderMode = folderSupported();
-    const title = `${profile.shortTitle} AI 작업`;
-    const photoCount = exportablePhotos(project.draft.evidence).length;
-    if (!await ask({
-      title: 'AI 작업 폴더를 만들까요?',
-      message: `연구 정보, 실행 기록·집계·참고문헌, ${labels.plan}·${labels.report} 본문${photoCount ? `, 얼굴을 가리고 확인한 사진 ${photoCount}장` : ''}을 ${folderMode ? (newFolder || !aiFolder ? '고른 폴더 안의 ‘' + title + '’ 폴더에' : `‘${aiFolder.name}’ 폴더에`) : 'ZIP 파일에'} 씁니다. Claude에서 이 폴더를 열면 내용이 Anthropic 서버에서 처리됩니다.${findings.length ? `\n식별 정보일 수 있는 표현 ${findings.length}건이 남아 있습니다. 점검 목록에서 확인해 주세요.` : ''}`,
-      confirmLabel: folderMode ? (newFolder || !aiFolder ? '폴더 고르기' : '다시 쓰기') : 'ZIP 내려받기',
-    })) return;
-    setAiBusy(true);
-    setAiStatus('');
-    try {
-      // The folder picker needs the click that just confirmed, so it opens before anything else waits.
-      let handle = folderMode ? (newFolder ? null : aiFolder ?? null) : null;
-      if (folderMode && !handle) {
-        handle = await pickFolder(title);
-        if (!handle) return;
-      }
-      const request = makeAiRequest(project, profile, newId());
-      const blobs = await getPhotos(request.evidence.photos.map(photo => photo.id)).catch(() => new Map<string, Blob>());
-      // A photo whose file is gone is left out, so every file the request names is in the folder.
-      request.evidence.photos = request.evidence.photos.filter(photo => blobs.has(photo.id));
-      const tools = await loadAiTools();
-      const files: AiFile[] = [
-        { path: aiFiles.guide, data: aiGuide(request, { checker: Boolean(tools), photos: request.evidence.photos.length }) },
-        { path: aiFiles.request, data: JSON.stringify(request, null, 2) },
-        { path: aiFiles.readme, data: aiReadme(request, Boolean(tools)) },
-        { path: '.claude/settings.json', data: aiSettings(Boolean(tools)) },
-        ...request.evidence.photos.map(photo => ({ path: photo.file, data: blobs.get(photo.id)! })),
-        ...(tools ? [{ path: aiFiles.checker, data: tools.checker }, { path: aiFiles.server, data: tools.server }] : []),
-      ];
-      const sent = `${request.evidence.photos.length ? ` 사진 ${request.evidence.photos.length}장을 함께 넣었습니다.` : ''}`;
-      if (handle) {
-        await writeFolder(handle, aiKey, files);
-        setAiFolder(handle);
-        setAiStatus(`‘${handle.name}’ 폴더에 AI 작업 파일을 썼습니다.${sent} 그 폴더에서 Claude Code를 열고 할 일을 말한 뒤, Claude가 제안을 저장하면 ‘AI 제안 불러오기’를 누르세요.`);
-      } else {
-        downloadFile(await makeZip(title, files), `${title}.zip`);
-        setAiStatus(`‘${title}.zip’을 내려받았습니다.${sent} 압축을 푼 폴더에서 Claude Code를 열고 할 일을 말한 뒤, Claude가 저장한 ai-suggestions.json을 ‘AI 제안 파일 고르기’로 불러오세요.`);
-      }
-      writePreference(aiRequestPreference(aiKey), request.id);
-    } catch (error) {
-      setAiStatus(error instanceof Error ? `AI 작업 폴더를 만들지 못했습니다. ${error.message}` : 'AI 작업 폴더를 만들지 못했습니다.');
-    } finally { setAiBusy(false); }
-  }
-
-  /** Reads Claude's answer and opens it for the teacher to check item by item. */
-  function openAiSuggestions(text: string) {
-    const read = readAiSuggestions(text);
-    if (!read.matched) { setAiStatus('AI 제안 파일(ai-suggestions.json)이 아닙니다. AI 작업 폴더에서 Claude가 저장한 파일을 골라 주세요.'); return; }
-    if (!read.suggestions) {
-      setAiStatus(`AI 제안 파일에 고칠 곳이 있어 읽지 못했습니다: ${read.errors.slice(0, 3).join(' ')} Claude에게 “검사 도구로 제안 파일을 다시 확인해 줘”라고 말해 주세요.`);
-      return;
-    }
-    if (!project.draft) { setAiStatus('초안을 만든 뒤 AI 제안을 불러올 수 있습니다.'); return; }
-    setAiStatus('');
-    setAiReview({ suggestions: read.suggestions, source: sourceFromProject(project, profile, readPreference(aiRequestPreference(aiKey)) ?? undefined) });
-  }
-
-  async function loadAiFromFolder() {
-    if (!aiFolder || aiBusy) return;
-    setAiBusy(true);
-    try {
-      const text = await readFolderSuggestions(aiFolder);
-      if (text === null) setAiStatus(`‘${aiFolder.name}’ 폴더에 아직 ${aiFiles.suggestions}이 없습니다. Claude가 제안을 저장했는지 확인해 주세요.`);
-      else openAiSuggestions(text);
-    } catch (error) {
-      setAiStatus(error instanceof Error ? error.message : 'AI 제안 파일을 읽지 못했습니다.');
-    } finally { setAiBusy(false); }
-  }
-
-  /** A file input made for each pick, so the page keeps one file field (the project backup). */
-  function pickAiFile() {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'application/json,.json';
-    input.addEventListener('change', async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      if (file.size > 2_000_000) { setAiStatus('AI 제안 파일이 너무 큽니다(2MB 초과).'); return; }
-      openAiSuggestions(await file.text());
-    });
-    input.click();
-  }
-
-  function applyAi(choice: AiChoice) {
-    if (!aiReview) return;
-    const result = applyAiSuggestions(project, aiReview.suggestions, choice, newId());
-    setProject(result.project);
-    const { sections, captions, notes } = result.taken;
-    const parts = [sections && `문장 ${sections}절`, captions && `사진 설명 ${captions}건`, notes && `검토 의견 ${notes}건`].filter(Boolean).join(', ');
-    setAiStatus('');
-    const first = result.project.draft && aiSections(result.project.draft)[0];
-    if (first) openSection(first.kind, first.id);
-    setNotice(parts ? `AI 제안을 반영했습니다: ${parts}.${sections ? ' ‘AI 제안’ 표시가 있는 절을 읽고 사실과 숫자를 확인한 뒤 ‘확인 완료’를 눌러 주세요. 반영 전 초안은 버전 기록에 있습니다.' : ''}` : '반영한 AI 제안이 없습니다.');
-  }
-
-  function confirmAi(section: string) {
-    setProject(current => current.draft ? {
-      ...current, draft: { ...current.draft, [kind]: current.draft[kind].map(item => item.id === section ? confirmAiSection(item) : item) },
-    } : current);
-    setNotice('AI 제안을 확인했습니다. 이 절은 직접 고친 문장으로 남습니다.');
-  }
-
   function resolveComment(reviewId: string, index: number, resolved: boolean) {
     setProject(current => setCommentResolved(current, reviewId, index, resolved));
   }
@@ -786,7 +645,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
         setProjectMenu(false);
         if (!project.draft) { setNotice('초안을 만든 뒤 AI 제안을 불러올 수 있습니다.'); return; }
         navigate('export');
-        openAiSuggestions(text);
+        claude.openSuggestions(text);
         return;
       }
       const review = parseReviewFile(text);
@@ -828,8 +687,11 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       <div className="top-inner">
         <button className="brand" onClick={() => navigate('setup')}><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span><span>연구대회 작업실<small>초등 교원용</small><span className="sr-only"> 처음 화면으로</span></span></button>
         <div className="top-actions">{saveStatus('header-save')}
-          <button className="button light ys-top" type="button" data-ys-install>📲 <span className="ys-wide">앱 </span>설치</button>
-          <button className="button light ys-top" type="button" data-qr aria-label="QR 코드로 접속">📱 QR</button>
+          {/* The single-file copy opens from a disk, where there is nothing to install and no site to show by QR. */}
+          {import.meta.env.MODE !== 'portable' && <>
+            <button className="button light ys-top" type="button" data-ys-install>📲 <span className="ys-wide">앱 </span>설치</button>
+            <button className="button light ys-top" type="button" data-qr aria-label="QR 코드로 접속">📱 QR</button>
+          </>}
           <ProjectMenu stats={statsSummary(project.stats, labels)} open={projectMenu} disabled={!ready} title={profile.title} lastBackup={lastBackup} persisted={persisted} project={project} projects={projects} slot={slot}
             onToggle={() => setProjectMenu(value => !value)} onClose={closeProjectMenu} onRename={name => setProject(current => ({ ...current, name }))} onSwitch={switchProject}
             onCreate={createProject} onDuplicate={duplicateProject} onBackup={downloadBackup} onAllBackup={downloadAllBackup} onImport={() => inputFile.current?.click()} onDelete={resetProject} />
@@ -877,24 +739,22 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       {ready && step === 'draft' && project.draft && <>
         {historyOpen && <VersionPanel draft={project.draft} history={project.history} kindNames={labels} onRestore={restoreVersion} onClose={() => setHistoryOpen(false)} />}
         <DraftEditor profile={profile} draft={project.draft} historyCount={project.history.length} summaryOpen={summaryOpen} onSummary={() => { setSummaryOpen(true); setFocusTarget('editor-section'); }} onSummaryEdit={editSummary} onHistory={() => { setHistoryOpen(value => !value); setFocusTarget('version-heading'); }} kind={kind} sectionId={sectionId} onKind={value => { setSummaryOpen(false); setKind(value); setSectionId(''); }} onSelect={setSectionId} onEdit={editSection} onRevert={restoreSection} onConfirmReview={confirmReview} onEditTable={editTable} onRevertTable={revertTable} onTakeReviewTable={takeReviewTable} legacy={legacySections(project.draft, profileId)} onRenewLegacy={renewLegacy} comments={(id: string) => sectionComments(project, kind, id)} onResolveComment={resolveComment}
-          onConfirmAi={confirmAi} aiNumbers={text => unknownNumbers(text, aiFacts)}
+          onConfirmAi={claude.confirm} onDiscardAi={claude.discard} aiNumbers={claude.numbers}
           onSetup={() => navigate('setup')} onEvidence={() => openEvidence(kind === 'report' && sectionId === 'results' ? 'method' : 'practice')} />
         <div className="step-actions"><button type="button" className="button light" onClick={() => navigate('evidence')}>실행 기록 입력</button><button type="button" className="button primary" onClick={() => navigate('export')}>점검·출력으로 이동 <span aria-hidden="true">→</span></button></div>
       </>}
-      {ready && step === 'evidence' && <EvidenceForm profile={profile} evidence={project.evidence} classSize={project.inputs.count} planned={project.draft ? plannedLessons(project.draft.plan) : []} tool={toolId(project.inputs.tool, defaultTool(profileId))} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
+      {ready && step === 'evidence' && <Suspense fallback={stepFallback}><EvidenceForm profile={profile} evidence={project.evidence} classSize={project.inputs.count} planned={project.draft ? plannedLessons(project.draft.plan) : []} tool={toolId(project.inputs.tool, defaultTool(profileId))} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
-        onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} />}
-      {ready && step === 'export' && project.draft && <ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onSummaryOpen={() => { setSummaryOpen(true); navigate('draft', 'editor-section'); }} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onDocx={kind => download(kind, 'docx')} reviews={project.reviews ?? []} onReviewRequest={requestReview} onPreview={setPreview} onBackup={downloadBackup}
+        onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} /></Suspense>}
+      {ready && step === 'export' && project.draft && <Suspense fallback={stepFallback}><ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onSummaryOpen={() => { setSummaryOpen(true); navigate('draft', 'editor-section'); }} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onDocx={kind => download(kind, 'docx')} reviews={project.reviews ?? []} onReviewRequest={requestReview} onPreview={setPreview} onBackup={downloadBackup}
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} onRenewLegacy={() => { navigate('draft'); void renewLegacy(); }}
-        aiPending={{ plan: aiSections(project.draft, 'plan').length, report: aiSections(project.draft, 'report').length }}
-        aiPanel={<AiPanel profile={profile} folderSupported={folderSupported()} folderName={aiFolder?.name ?? ''} photos={exportablePhotos(project.draft.evidence).length} busy={aiBusy}
-          pending={aiPendingLabels(project.draft, profile)} status={aiStatus} onExport={exportAi} onLoad={loadAiFromFolder} onPickFile={pickAiFile} onSection={openSection} />} />}
+        aiPending={claude.pending}
+        aiPanel={claude.panel} /></Suspense>}
     </main>
-    {aiReview && <AiReview suggestions={aiReview.suggestions} source={aiReview.source} onApply={applyAi} onClose={closeAiReview}
-      photoLabel={id => { const photos = project.draft?.evidence.photos ?? []; const index = photos.findIndex(photo => photo.id === id); return index < 0 ? '사진' : `사진 ${index + 1}${photos[index].caption ? ` · ${photos[index].caption}` : ''}`; }} />}
-    {reviewRequest && <ReviewMode request={reviewRequest} onDownload={downloadFile} onClose={closeReview} />}
-    {preview && project.draft && <PrintPreview profile={profile} draft={project.draft} kind={preview} onClose={closePreview}
-      stale={exportBlocker(preview, changes) === 'inputs' ? '연구 정보를 바꾼 뒤 초안에 반영하지 않았습니다. 지금 보이는 문서는 반영 전 내용입니다.' : exportBlocker(preview, changes) === 'evidence' ? '실행 기록을 보고서에 반영하지 않았습니다. 지금 보이는 문서는 반영 전 내용입니다.' : ''} />}
+    {claude.dialog}
+    {reviewRequest && <Suspense fallback={null}><ReviewMode request={reviewRequest} onDownload={downloadFile} onClose={closeReview} /></Suspense>}
+    {preview && project.draft && <Suspense fallback={null}><PrintPreview profile={profile} draft={project.draft} kind={preview} onClose={closePreview}
+      stale={exportBlocker(preview, changes) === 'inputs' ? '연구 정보를 바꾼 뒤 초안에 반영하지 않았습니다. 지금 보이는 문서는 반영 전 내용입니다.' : exportBlocker(preview, changes) === 'evidence' ? '실행 기록을 보고서에 반영하지 않았습니다. 지금 보이는 문서는 반영 전 내용입니다.' : ''} /></Suspense>}
     {dialog}
     <footer><p className="ys-credit">© 2026 엽쌤. All rights reserved. · <a href="https://gmlduqzhd123-lab.github.io/YScode/">엽쌤의 다른 앱 보기 →</a></p></footer>
   </>;
