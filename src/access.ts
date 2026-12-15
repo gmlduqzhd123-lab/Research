@@ -14,4 +14,4 @@ export function accessHash(value: string) {
 }
 
 /** Hash of the current password. Changing the password locks every browser again. */
-export const accessKey = 'f2097541';
+export const accessKey = 'f2d0005d';

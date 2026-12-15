@@ -127,8 +127,8 @@ test('backups keep the new inputs, levels and references and reject malformed on
 
 test('the access gate accepts only the set password and keeps no plain copy of it', async () => {
   const { accessHash, accessKey } = await import('../src/access');
-  assert.equal(accessHash('0204'), accessKey);
-  for (const wrong of ['', '204', '02040', '1234', '0205']) assert.notEqual(accessHash(wrong), accessKey);
+  assert.equal(accessHash('ys0204'), accessKey);
+  for (const wrong of ['', '0204', 'YS0204', 'Ys0204', 'ys020', 'ys02040']) assert.notEqual(accessHash(wrong), accessKey);
   const { readFile } = await import('node:fs/promises');
-  assert.ok(!(await readFile(new URL('../src/access.ts', import.meta.url), 'utf8')).includes("'0204'"));
+  assert.ok(!(await readFile(new URL('../src/access.ts', import.meta.url), 'utf8')).includes('ys0204'));
 });

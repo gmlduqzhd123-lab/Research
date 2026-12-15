@@ -27,7 +27,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
       <p>비밀번호를 입력해야 사용할 수 있습니다.</p>
       <p className="access-contact">비밀번호는 엽쌤에게 문의하세요.</p>
       <label htmlFor="access-password">비밀번호</label>
-      <input id="access-password" type="password" inputMode="numeric" autoComplete="off" autoFocus maxLength={40} value={value}
+      <input id="access-password" type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus maxLength={40} value={value}
         aria-invalid={Boolean(error)} aria-describedby={error ? 'access-error' : undefined} onChange={event => { setValue(event.target.value); setError(''); }} />
       {error && <p className="access-error" id="access-error" role="alert">{error}</p>}
       <button type="submit" className="button primary">들어가기</button>

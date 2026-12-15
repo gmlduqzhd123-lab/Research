@@ -679,11 +679,11 @@ test.describe('비밀번호', () => {
     await page.goto('./');
     await expect(page.locator('.access-card')).toContainText('비밀번호는 엽쌤에게 문의하세요.');
     await expect(page.locator('#contest-picker')).toHaveCount(0);
-    await page.getByLabel('비밀번호').fill('1234');
+    await page.getByLabel('비밀번호').fill('0204');
     await page.getByRole('button', { name: '들어가기' }).click();
     await expect(page.getByRole('alert')).toContainText('비밀번호가 맞지 않습니다');
     await expect(page.locator('#contest-picker')).toHaveCount(0);
-    await page.getByLabel('비밀번호').fill('0204');
+    await page.getByLabel('비밀번호').fill('ys0204');
     await page.keyboard.press('Enter');
     await expect(page.locator('#contest-picker')).toBeVisible();
     // The same browser opens straight away next time.
