@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEv
 import { createRoot } from 'react-dom/client';
 import { ContestBar, SetupGuide, type SavedState } from './ContestBar';
 import { useConfirm } from './ConfirmDialog';
+import { AccessGate } from './AccessGate';
 import { DraftEditor, VersionPanel } from './DraftEditor';
 import { EvidenceForm } from './EvidenceForm';
 import { ExportPanel } from './ExportPanel';
@@ -684,5 +685,5 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<AccessGate><App /></AccessGate>);
 registerServiceWorker();

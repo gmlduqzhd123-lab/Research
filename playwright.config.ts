@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { unlockedState } from './e2e/unlocked';
 
 const port = 4173;
 
@@ -13,6 +14,8 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${port}/`,
     trace: 'off',
     acceptDownloads: true,
+    // Past the password gate; the gate itself is tested with an empty browser.
+    storageState: unlockedState(`http://127.0.0.1:${port}`),
   },
   // Tests run against the production build, including the service worker and the split exporter chunk.
   webServer: {

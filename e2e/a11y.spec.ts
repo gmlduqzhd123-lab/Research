@@ -103,3 +103,13 @@ test('표 고치기, 표 재확인, 차시 연결 대화상자, 자료전 입력
   await page.getByText('수업 설계: 수업 모형·실천 과제·검사 도구').click();
   await check(page, '자료전 수업 설계 입력');
 });
+
+test.describe('비밀번호 화면', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+  test('비밀번호 화면과 오류 안내에 중간 이상 접근성 위반이 없다', async ({ page }) => {
+    await page.goto('./');
+    await check(page, '비밀번호 화면');
+    await page.getByRole('button', { name: '들어가기' }).click();
+    await check(page, '비밀번호 오류');
+  });
+});
