@@ -45,10 +45,46 @@ export async function download(page: Page, trigger: () => Promise<void>): Promis
   return readFile(await file.path());
 }
 
+/**
+ * The package rules 한글 relies on beyond well-formed XML: `mimetype` stored first and uncompressed,
+ * every manifest and container path present, every picture and style reference resolving, item counts
+ * in the header matching their lists, and no stray image files.
+ */
+export async function checkHwpxStructure(page: Page, bytes: Buffer, zip: JSZip) {
+  expect(bytes.readUInt32LE(0), 'local file header').toBe(0x04034b50);
+  expect(bytes.readUInt16LE(8), 'mimetype is stored, not compressed').toBe(0);
+  expect(bytes.subarray(30, 30 + bytes.readUInt16LE(26)).toString('latin1'), 'mimetype comes first').toBe('mimetype');
+  const text = async (name: string) => (await zip.file(name)?.async('string')) ?? '';
+  const attrs = (source: string, element: string, name: string) => [...source.matchAll(new RegExp(`<(?:\\w+:)?${element}\\b[^>]*?\\s${name}="([^"]*)"`, 'g'))].map(match => match[1]);
+  const container = await text('META-INF/container.xml');
+  for (const path of attrs(container, 'rootfile', 'full-path')) expect(zip.file(path), `container path ${path}`).not.toBeNull();
+  const manifest = await text('Contents/content.hpf');
+  const ids = attrs(manifest, 'item', 'id');
+  const hrefs = attrs(manifest, 'item', 'href');
+  for (const href of hrefs) expect(zip.file(href), `manifest path ${href}`).not.toBeNull();
+  for (const ref of attrs(manifest, 'itemref', 'idref')) expect(ids, `spine item ${ref}`).toContain(ref);
+  const section = await text('Contents/section0.xml');
+  for (const ref of attrs(section, 'img', 'binaryItemIDRef')) {
+    expect(ids, `picture ${ref} in manifest`).toContain(ref);
+    expect(manifest, `picture ${ref} embedded`).toMatch(new RegExp(`id="${ref}" href="BinData/[^"]+" media-type="image/jpeg" isEmbeded="1"`));
+  }
+  const images = Object.keys(zip.files).filter(name => name.startsWith('BinData/') && !zip.files[name].dir);
+  for (const image of images) expect(hrefs, `${image} listed in manifest`).toContain(image);
+  const header = await text('Contents/header.xml');
+  for (const [ref, element] of [['charPrIDRef', 'charPr'], ['paraPrIDRef', 'paraPr'], ['borderFillIDRef', 'borderFill'], ['styleIDRef', 'style']] as const) {
+    const defined = new Set(attrs(header, element, 'id'));
+    for (const value of new Set(attrs(section, '[a-zA-Z]+', ref))) expect(defined.has(value), `${ref}="${value}" defined in header`).toBe(true);
+  }
+  const counts = await page.evaluate(source => [...new DOMParser().parseFromString(source, 'application/xml').querySelectorAll('[itemCnt]')]
+    .map(node => ({ name: node.localName, declared: Number(node.getAttribute('itemCnt')), actual: node.children.length })), header);
+  for (const count of counts) expect(count.actual, `${count.name} itemCnt`).toBe(count.declared);
+}
+
 /** Opens an exported HWPX and checks the package and that every XML part parses in the browser. */
 export async function readHwpx(page: Page, bytes: Buffer) {
   const zip = await JSZip.loadAsync(bytes);
   expect(await zip.file('mimetype')?.async('string')).toBe('application/hwp+zip');
+  await checkHwpxStructure(page, bytes, zip);
   const parts = Object.keys(zip.files).filter(name => name.endsWith('.xml') || name.endsWith('.hpf'));
   for (const name of parts) {
     const text = await zip.file(name)!.async('string');

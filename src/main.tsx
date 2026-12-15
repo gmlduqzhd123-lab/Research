@@ -10,7 +10,7 @@ import { addReview, makeReviewRequest, parseReviewFile, sectionComments, setComm
 import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
-import { aiSections, markStat, statsSummary, researchTitle, acceptReview, editBasis, contestProgress, projectProgress, changedFields, regenerate, relinkLessons, automaticSection, tableBasis, legacySections, referenceLimit, type Reference, type DataTable, type Draft, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { aiSections, reportCharts, markStat, statsSummary, researchTitle, acceptReview, editBasis, contestProgress, projectProgress, changedFields, regenerate, relinkLessons, automaticSection, tableBasis, legacySections, referenceLimit, type Reference, type DataTable, type Draft, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { activeProjectPreference, allBackupPreference, backupPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
 import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
@@ -557,14 +557,16 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       const missing = () => { throw new Error('파일 생성 모듈을 불러오지 못했습니다. 새 버전이 배포되었을 수 있으니 새로고침한 뒤 다시 시도해 주세요.'); };
       const figures = kind === 'report' ? exportablePhotos(project.draft.evidence) : [];
       const blobs = await getPhotos(figures.map(photo => photo.id)).catch(() => new Map<string, Blob>());
-      const images = new Map(await Promise.all([...blobs].map(async ([id, blob]) => [id, new Uint8Array(await blob.arrayBuffer())] as const)));
+      const charts = kind === 'report' ? reportCharts(project.draft.evidence, project.draft.inputs.count) : [];
+      const drawn = charts.length ? await (await import('./charts').catch(missing)).chartImages(charts) : new Map<string, Blob>();
+      const images = new Map(await Promise.all([...blobs, ...drawn].map(async ([id, blob]) => [id, new Uint8Array(await blob.arrayBuffer())] as const)));
       const file = format === 'hwpx'
         ? await (await import('./hwpx').catch(missing)).makeHwpx(project.draft, kind, profileId, images)
         : await (await import('./docx').catch(missing)).makeDocx(project.draft, kind, profileId, images);
       downloadFile(file, `${profile.title} ${labels[kind]}.${format}`);
       setProject(current => markStat(current, kind));
-      const missingPhotos = figures.length - images.size;
-      setNotice(`${labels[kind]} ${format.toUpperCase()}를 내려받았습니다.${figures.length ? ` 수업 사진 ${images.size}장을 넣었습니다.` : ''}${missingPhotos ? ` 사진 파일을 찾지 못한 ${missingPhotos}장은 설명만 남겼습니다.` : ''}`);
+      const missingPhotos = figures.length - blobs.size;
+      setNotice(`${labels[kind]} ${format.toUpperCase()}를 내려받았습니다.${figures.length ? ` 수업 사진 ${blobs.size}장을 넣었습니다.` : ''}${drawn.size ? ` 사전·사후 그래프 ${drawn.size}개를 넣었습니다.` : ''}${missingPhotos ? ` 사진 파일을 찾지 못한 ${missingPhotos}장은 설명만 남겼습니다.` : ''}`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '파일 생성에 실패했습니다.');
     } finally { setBusy(null); }
@@ -745,11 +747,12 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       </>}
       {ready && step === 'evidence' && <Suspense fallback={stepFallback}><EvidenceForm profile={profile} evidence={project.evidence} classSize={project.inputs.count} planned={project.draft ? plannedLessons(project.draft.plan) : []} tool={toolId(project.inputs.tool, defaultTool(profileId))} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
-        onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} /></Suspense>}
+        onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup}
+        project={project} onDeadline={day => setProject(current => { const { deadline: _deadline, ...rest } = current; return day ? { ...rest, deadline: day } : rest; })} /></Suspense>}
       {ready && step === 'export' && project.draft && <Suspense fallback={stepFallback}><ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onSummaryOpen={() => { setSummaryOpen(true); navigate('draft', 'editor-section'); }} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onDocx={kind => download(kind, 'docx')} reviews={project.reviews ?? []} onReviewRequest={requestReview} onPreview={setPreview} onBackup={downloadBackup}
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} onRenewLegacy={() => { navigate('draft'); void renewLegacy(); }}
         aiPending={claude.pending}
-        aiPanel={claude.panel} /></Suspense>}
+        aiPanel={claude.panel} project={project} onChecks={checks => setProject(current => ({ ...current, checks }))} /></Suspense>}
     </main>
     {claude.dialog}
     {reviewRequest && <Suspense fallback={null}><ReviewMode request={reviewRequest} onDownload={downloadFile} onClose={closeReview} /></Suspense>}

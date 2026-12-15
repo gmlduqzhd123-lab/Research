@@ -4,8 +4,10 @@ import type { PeerReview } from './review';
 import { legacySections, sectionsToRecheck, summaryCheck, pageEstimate, planWording, lessonDateIssues, plannedLessons, commonReviewStatuses, criterionTargets, exportBlocker, reviewDone, reviewSummary, type changedFields, type Draft, type Kind } from './research';
 import { aiUseStatus, documentLabels, type ContestProfile, type ProfileId } from './competition';
 import { profileStatus } from './ContestBar';
+import { FinalCheck, UsageFeedback } from './FinalCheck';
+import type { Project } from './research';
 
-export function ExportPanel({ aiPending, aiPanel, profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onDocx, reviews, onReviewRequest, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding, onRenewLegacy }: {
+export function ExportPanel({ aiPending, aiPanel, profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onDocx, reviews, onReviewRequest, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding, onRenewLegacy, project, onChecks }: {
   profile: ContestProfile;
   draft: Draft;
   findings: Finding[];
@@ -30,6 +32,8 @@ export function ExportPanel({ aiPending, aiPanel, profile, draft, changes, busy,
   /** Sections per document holding AI text the teacher has not checked yet; they hold back that download. */
   aiPending: Record<Kind, number>;
   aiPanel: ReactNode;
+  project: Project;
+  onChecks: (ids: string[]) => void;
 }) {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   const labels = documentLabels(profile);
@@ -201,5 +205,7 @@ export function ExportPanel({ aiPending, aiPanel, profile, draft, changes, busy,
         <button type="button" className="button light export-action" onClick={onShowRules}>제출 조건·원문 보기</button>
       </aside>
     </div>
+    <FinalCheck profile={profile} project={project} onChecks={onChecks} />
+    <UsageFeedback profile={profile} project={project} />
   </div>;
 }

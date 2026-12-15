@@ -521,3 +521,35 @@ body.has-preview { overflow: hidden; }
 .ai-chat #ai-chat-request { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .ai-chat .ai-actions { margin-top: 6px; }
 .step-loading { margin: 32px auto; text-align: center; color: var(--muted); font-size: 14px; }
+.score-test { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.score-test summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.score-test summary span { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.score-test label { font-size: 13px; font-weight: 600; }
+.score-test textarea { width: 100%; box-sizing: border-box; border: 1px solid #d3dcec; border-radius: 8px; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.score-test .score-actions { margin-top: 8px; }
+
+/* Research schedule, final check, AI log and usage file */
+.side-stack { align-self: start; }
+.schedule-card h3 { margin: 14px 0 6px; font-size: 14px; font-weight: 700; color: #263b66; }
+.schedule-deadline { display: block; margin-top: 8px; font-size: 13px; font-weight: 700; color: #263b66; }
+.schedule-deadline small { margin-left: 4px; font-weight: 400; color: var(--muted); }
+.schedule-deadline-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+.schedule-deadline-row input { min-height: 36px; }
+.schedule-progress { margin-top: 10px; font-size: 13px; color: #384c73; }
+.subtle-card ol.schedule-next { line-height: 1.6; font-size: 13px; display: grid; gap: 4px; }
+.schedule-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; font-size: 13px; }
+.schedule-list li { display: grid; grid-template-columns: 52px 32px minmax(0, 1fr); gap: 6px; align-items: baseline; color: #263b66; }
+.schedule-list li.is-past { color: var(--muted); }
+.schedule-list li.is-deadline { font-weight: 700; color: #a3361c; }
+.schedule-list time { font-variant-numeric: tabular-nums; }
+.schedule-kind { font-size: 11px; color: var(--muted); }
+.final-list { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 2px; }
+.final-list .check-field { margin: 6px 0; font-size: 14px; }
+.final-list small { display: block; color: var(--muted); font-size: 12px; }
+.final-list .status-pill { font-size: 11px; margin-right: 2px; }
+.ai-log { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 6px; }
+.ai-log h3 { font-size: 15px; font-weight: 700; }
+.ai-log blockquote { margin: 0; padding: 10px 12px; border-left: 3px solid #2f5bd3; background: #f5f8ff; font-size: 14px; line-height: 1.7; }
+.ai-log-list { font-size: 13px; line-height: 1.7; padding-left: 20px; color: #384c73; }
+.usage-feedback label { font-size: 13px; font-weight: 700; }
+.usage-feedback textarea { width: 100%; box-sizing: border-box; border: 1px solid #d3dcec; border-radius: 8px; padding: 8px 10px; font-size: 14px; margin-top: 4px; }

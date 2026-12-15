@@ -2,6 +2,8 @@ import { planPhrases, sectionBasis } from './wording';
 import { getProfile, isMaterialsContest, profile, type ContestProfile, type ProfileId } from './competition';
 import type { PeerReview } from './review';
 import { exportablePhotos, figureLines } from './photos';
+import type { AiLogEntry } from './submission';
+import { effectLabel, fixed, pText, smallSample, type PairedStats } from './statistics';
 import { defaultTool, gradeBandNote, lessonModel, lessonModels, toolId, toolLabels, toolSentence, toolTable, type LessonModel } from './content';
 
 export { planPhrases, sectionBasis };
@@ -58,6 +60,8 @@ export type Metric = {
   /** Students at each level (상/중/하) as `a/b/c`, when the tool sorts students into levels. */
   levelsBefore?: string;
   levelsAfter?: string;
+  /** The paired test of the students' scores, computed in the browser; the scores themselves are not kept. */
+  stats?: PairedStats;
 };
 /** A work the teacher cited; `note` is what the study took from it, in the teacher's words. */
 export type ReferenceKind = 'journal' | 'book' | 'thesis' | 'report' | 'web';
@@ -93,6 +97,8 @@ export type Evidence = {
   photos?: Photo[];
   /** The teacher confirmed portrait consent for the people in the photos; reports show photos only then. */
   photoConsent?: boolean;
+  /** Put pre/post bar charts of the comparable metrics in the report, after the results table. */
+  charts?: boolean;
 };
 export type Kind = 'plan' | 'report';
 export type DataTable = { title: string; headers: [string, string, string, string]; rows: [string, string, string, string][] };
@@ -139,6 +145,12 @@ export type Project = {
   reviews?: PeerReview[];
   /** When the teacher reached each step; kept in this browser and the backup only, never sent anywhere. */
   stats?: ProjectStats;
+  /** What the teacher did with Claude's suggestions: actions and section titles, never the text. */
+  aiLog?: AiLogEntry[];
+  /** Items of the final check the teacher ticked, by id. */
+  checks?: string[];
+  /** The submission deadline as the teacher read it in the contest notice, YYYY-MM-DD. */
+  deadline?: string;
 };
 export type ProjectStats = { startedAt?: string; firstDraftAt?: string; exported?: Partial<Record<Kind, string>> };
 export const historyLimit = 10;
@@ -367,6 +379,62 @@ export function summarizeMetric(metric: Metric, classSize = '') {
   return { validValues, sizesReady, hasLabel, overClass, countsFit, comparable, difference, shares };
 }
 
+/** A bar chart of the report: the comparable metrics that share one unit, before and after. */
+export type ChartSpec = { id: string; unit: string; title: string; bars: { label: string; before: number; after: number; sd?: [number, number] }[] };
+/** Printed size of a chart in millimetres, and the body lines it takes with its caption. */
+export const chartSize = { width: 120, height: 70 } as const;
+export const chartLines = chartSize.height / 5.3 + 2;
+const chartGroups = 3;
+const chartBars = 4;
+
+/**
+ * The charts the report holds when the teacher turned them on: only metrics compared on the same
+ * students, grouped by unit so one axis fits, at most three charts of four metrics.
+ */
+export function reportCharts(evidence: Evidence, classSize = ''): ChartSpec[] {
+  if (!evidence.charts) return [];
+  const groups = new Map<string, Metric[]>();
+  for (const metric of evidence.metrics) {
+    if (!summarizeMetric(metric, classSize).comparable) continue;
+    const unit = tidy(metric.unit);
+    groups.set(unit, [...(groups.get(unit) ?? []), metric]);
+  }
+  return [...groups].slice(0, chartGroups).map(([unit, metrics], index) => {
+    const bars = metrics.slice(0, chartBars).map(metric => {
+      const stats = metricStats(metric);
+      return { label: tidy(metric.label), before: Number(metric.before), after: Number(metric.after), ...(stats ? { sd: [stats.beforeSd, stats.afterSd] as [number, number] } : {}) };
+    });
+    return { id: `chart-${index + 1}`, unit, bars, title: `${bars.length === 1 ? bars[0].label : bars.map(bar => bar.label).join(', ')} 사전·사후 비교(${unit})` };
+  });
+}
+
+/** A mean as the aggregate fields hold it. */
+export const meanText = (value: number) => String(Number(value.toFixed(2)));
+
+/**
+ * The paired test, while the aggregate still matches the scores it came from. Editing the means or
+ * counts by hand afterwards makes it stale, and the report then leaves the test out.
+ */
+export function metricStats(metric: Metric): PairedStats | null {
+  const stats = metric.stats;
+  if (!stats || !metric.sameGroup) return null;
+  const same = tidy(metric.before) === meanText(stats.beforeMean) && tidy(metric.after) === meanText(stats.afterMean)
+    && tidy(metric.beforeN) === String(stats.n) && tidy(metric.afterN) === String(stats.n);
+  return same ? stats : null;
+}
+
+/** The test as one sentence of a report, careful about small groups and non-significant changes. */
+export function statsSentence(label: string, stats: PairedStats) {
+  const groups = `사전(M = ${fixed(stats.beforeMean)}, SD = ${fixed(stats.beforeSd)})과 사후(M = ${fixed(stats.afterMean)}, SD = ${fixed(stats.afterSd)})`;
+  if (stats.t === null || stats.p === null || stats.d === null) return `${label}의 ${groups}는 모든 학생이 같은 폭으로 달라져 대응표본 t검정을 하지 않았다.`;
+  const test = `t(${stats.df}) = ${fixed(stats.t)}, ${pText(stats.p)}`;
+  const effect = `효과 크기 d = ${fixed(stats.d)}`;
+  const small = stats.n < smallSample ? ` 다만 유효 인원이 ${stats.n}명으로 적어 결과를 일반화하기 어렵다.` : '';
+  return stats.p < 0.05
+    ? `대응표본 t검정 결과 ${label}의 ${groups} 차이는 유의수준 .05에서 통계적으로 유의하였고(${test}), ${effect}로 ${effectLabel(stats.d)} 편이다.${small}`
+    : `대응표본 t검정 결과 ${label}의 ${groups} 차이는 유의수준 .05에서 통계적으로 유의하지 않았다(${test}, ${effect}). 이 지표의 변화는 경향으로만 해석한다.${small}`;
+}
+
 /** Today in the teacher's time zone as YYYY-MM-DD, the format of a date input. */
 export function localToday(now = new Date()) {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -478,7 +546,17 @@ export function reportEvidence(evidence: Evidence, profileId: ProfileId = profil
     const after = levelCounts(metric.levelsAfter, metric.afterN);
     if (before && after) resultText += ` ${tidy(metric.label)}의 수준 분포에서 상 수준은 ${before[0]}명에서 ${after[0]}명으로, 하 수준은 ${before[2]}명에서 ${after[2]}명으로 바뀌었다.`;
   }
+  for (const { metric } of comparable) {
+    const stats = metricStats(metric);
+    if (stats) resultText += ` ${statsSentence(tidy(metric.label), stats)}`;
+  }
   if (comparable.length) resultText += ' 이 변화는 같은 학생의 사전·사후 비교이며, 표의 수치는 등록한 집계를 그대로 옮긴 것이다.';
+  const charts = reportCharts(evidence, classSize);
+  if (charts.length) {
+    const first = figures + 1;
+    const last = figures + charts.length;
+    resultText += ` 사전·사후 평균을 단위별 막대그래프로 함께 제시했다([그림 ${first}]${last > first ? `~[그림 ${last}]` : ''}).`;
+  }
   const missingRules = measured.filter(item => tidy(item.metric.missing)).map(item => `${tidy(item.metric.label)} — ${tidy(item.metric.missing)}`);
   const noMissingRule = measured.filter(item => !tidy(item.metric.missing)).map(item => tidy(item.metric.label));
   if (missingRules.length) resultText += ` 결측·제외 기준: ${missingRules.join('; ')}.`;
@@ -497,6 +575,13 @@ export function reportEvidence(evidence: Evidence, profileId: ProfileId = profil
       const before = levelCounts(metric.levelsBefore, metric.beforeN);
       const after = levelCounts(metric.levelsAfter, metric.afterN);
       if (before && after) rows.push([`└ ${tidy(metric.label)} 수준 분포`, levelText(before), levelText(after), stats.comparable ? before.map((count, i) => `${levelNames[i]} ${signed(after[i] - count)}명`).join(' · ') : '비교 조건 확인 필요']);
+      const test = stats.comparable ? metricStats(metric) : null;
+      if (test) rows.push([
+        `└ ${tidy(metric.label)} 대응표본 t검정`,
+        `M = ${fixed(test.beforeMean)}, SD = ${fixed(test.beforeSd)}`,
+        `M = ${fixed(test.afterMean)}, SD = ${fixed(test.afterSd)}`,
+        test.t === null || test.p === null || test.d === null ? '검정 불가(변화 폭 동일)' : `t(${test.df}) = ${fixed(test.t)}, ${pText(test.p)}, d = ${fixed(test.d)}`,
+      ]);
       return rows;
     }),
   }, !allComparable) : row('results', '검증과 결과', ['사후 자료 입력 필요: 지표명, 비교할 사전·사후 집계와 유효 인원을 등록한다.'], undefined, true);
@@ -507,8 +592,10 @@ export function reportEvidence(evidence: Evidence, profileId: ProfileId = profil
     return `${tidy(metric.label)}${hasFinal(tidy(metric.label)) ? '은' : '는'} 사전 ${tidy(metric.before)}${tidy(metric.unit)}에서 사후 ${after}${instrumentalJosa(after)} ${signed(stats.difference!)}${unitSuffix(metric)} 달라졌다(유효 인원 ${metric.afterN}명)`;
   });
   const size = sampleSize(tidy(classSize)) ? `한 학급 ${tidy(classSize)}명` : '한 학급';
+  const notSignificant = comparable.filter(({ metric }) => (metricStats(metric)?.p ?? 0) >= 0.05).map(({ metric }) => tidy(metric.label));
   const conclusion = row('conclusion', '결론과 제언', allComparable && lessons.length ? [
     `실천 과제를 운영한 ${ran}개 차시의 기록과 사전·사후 집계를 정리하면 다음과 같다. ${changes.join('. ')}.`,
+    ...(notSignificant.length ? [`통계적으로 유의하지 않은 지표(${notSignificant.join(', ')})는 효과가 있었다고 단정하지 않고 변화 경향으로만 제시한다.`] : []),
     `이 결과는 ${size}의 같은 학생을 사전과 사후에 비교한 것이다. 변화에는 실천 과제 외에 학년 중 성장 같은 다른 요인도 함께 작용했을 수 있으므로, 다른 학급에 적용할 때는 출발점과 차시 수, 측정 도구를 맞춰 다시 확인한다.`,
   ] : ['결론 작성 전 확인: 실행·결과의 근거를 보완한 뒤 해석과 적용 범위를 작성한다.'], undefined, !allComparable || !lessons.length);
   const documents = getProfile(profileId).documents;
@@ -959,7 +1046,8 @@ export function pageEstimate(profile: Pick<ContestProfile, 'pageLimit'>, draft: 
   if (!limit) return null;
   const sections = draft[limit.kind].filter(section => limit.appendix || section.id !== 'appendix');
   // Photos go only in the report, each with its caption.
-  const figures = limit.kind === 'report' ? exportablePhotos(draft.evidence).reduce((sum, photo) => sum + figureLines(photo), 0) : 0;
+  const figures = limit.kind === 'report'
+    ? exportablePhotos(draft.evidence).reduce((sum, photo) => sum + figureLines(photo), 0) + reportCharts(draft.evidence, draft.inputs.count).length * chartLines : 0;
   return { ...limit, estimate: Math.round((estimatePages(sections) + figures / pageModel.linesPerPage) * 10) / 10 };
 }
 
