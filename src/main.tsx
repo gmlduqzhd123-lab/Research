@@ -124,7 +124,6 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   }, []);
   const inputFile = useRef<HTMLInputElement>(null);
   const openedSaved = useRef(false);
-  const aiFile = useRef<HTMLInputElement>(null);
   const aiKey = `${profileId}|${slot}`;
   const [aiFolder, setAiFolder] = useState<Awaited<ReturnType<typeof savedFolder>>>(undefined);
   const [aiBusy, setAiBusy] = useState(false);
@@ -691,12 +690,18 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     } finally { setAiBusy(false); }
   }
 
-  async function pickAiFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    if (file.size > 2_000_000) { setAiStatus('AI 제안 파일이 너무 큽니다(2MB 초과).'); return; }
-    openAiSuggestions(await file.text());
+  /** A file input made for each pick, so the page keeps one file field (the project backup). */
+  function pickAiFile() {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json,.json';
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (file.size > 2_000_000) { setAiStatus('AI 제안 파일이 너무 큽니다(2MB 초과).'); return; }
+      openAiSuggestions(await file.text());
+    });
+    input.click();
   }
 
   function applyAi(choice: AiChoice) {
@@ -829,7 +834,6 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
             onToggle={() => setProjectMenu(value => !value)} onClose={closeProjectMenu} onRename={name => setProject(current => ({ ...current, name }))} onSwitch={switchProject}
             onCreate={createProject} onDuplicate={duplicateProject} onBackup={downloadBackup} onAllBackup={downloadAllBackup} onImport={() => inputFile.current?.click()} onDelete={resetProject} />
           <input type="file" accept="application/json,.json" ref={inputFile} hidden onChange={importBackup} />
-          <input type="file" accept="application/json,.json" ref={aiFile} hidden aria-label="AI 제안 파일" onChange={pickAiFile} />
         </div>
       </div>
     </header>
@@ -884,7 +888,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} onRenewLegacy={() => { navigate('draft'); void renewLegacy(); }}
         aiPending={{ plan: aiSections(project.draft, 'plan').length, report: aiSections(project.draft, 'report').length }}
         aiPanel={<AiPanel profile={profile} folderSupported={folderSupported()} folderName={aiFolder?.name ?? ''} photos={exportablePhotos(project.draft.evidence).length} busy={aiBusy}
-          pending={aiPendingLabels(project.draft, profile)} status={aiStatus} onExport={exportAi} onLoad={loadAiFromFolder} onPickFile={() => aiFile.current?.click()} onSection={openSection} />} />}
+          pending={aiPendingLabels(project.draft, profile)} status={aiStatus} onExport={exportAi} onLoad={loadAiFromFolder} onPickFile={pickAiFile} onSection={openSection} />} />}
     </main>
     {aiReview && <AiReview suggestions={aiReview.suggestions} source={aiReview.source} onApply={applyAi} onClose={closeAiReview}
       photoLabel={id => { const photos = project.draft?.evidence.photos ?? []; const index = photos.findIndex(photo => photo.id === id); return index < 0 ? '사진' : `사진 ${index + 1}${photos[index].caption ? ` · ${photos[index].caption}` : ''}`; }} />}

@@ -152,7 +152,9 @@ test('Claude 작업 칸, AI 제안 확인 대화상자, AI 표시 편집기에�
     sections: [{ kind: 'report', id: 'practice', base: practice.base, paragraphs: ['네 차시 동안 학생들은 모둠별로 의견을 나누었다. 참여 학생은 37명이었다.'], reason: '관찰을 과거형으로 정리' }],
     notes: [{ kind: 'report', sectionId: 'results', text: '사후 검사 인원을 확인해 주세요.' }],
   };
-  await page.locator('input[aria-label="AI 제안 파일"]').setInputFiles({ name: 'ai-suggestions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(suggestions)) });
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#ai-pick').click();
+  await (await chooser).setFiles({ name: 'ai-suggestions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(suggestions)) });
   await expect(page.locator('dialog.ai-review')).toBeVisible();
   await check(page, 'AI 제안 확인', 'dialog');
   await page.locator('#ai-review-apply').click();

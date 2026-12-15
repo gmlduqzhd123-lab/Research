@@ -181,11 +181,13 @@ test('폴더에 쓸 수 없는 브라우저는 ZIP으로 내려받고, 제안 �
   await expect(page.locator('#ai-status')).toContainText('.zip’을 내려받았습니다');
 
   // A file with mistakes is refused with what to fix; a good one opens for review.
-  await page.locator('input[aria-label="AI 제안 파일"]').setInputFiles({ name: 'ai-suggestions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ kind: 'research-studio-ai-suggestions', version: 1, requestId: request.id, profileId: request.profileId, createdAt: 'now', sections: [{ kind: 'report', id: 'practice', paragraphs: [] }] })) });
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#ai-pick').click();
+  await (await chooser).setFiles({ name: 'ai-suggestions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ kind: 'research-studio-ai-suggestions', version: 1, requestId: request.id, profileId: request.profileId, createdAt: 'now', sections: [{ kind: 'report', id: 'practice', paragraphs: [] }] })) });
   await expect(page.locator('#ai-status')).toContainText('고칠 곳이 있어 읽지 못했습니다');
   const notes = { kind: 'research-studio-ai-suggestions', version: 1, requestId: 'older-folder', profileId: request.profileId, createdAt: '2026-12-15T10:00:00Z', notes: [{ kind: 'plan', sectionId: 'need', text: '학생 실태의 근거 자료를 덧붙이면 좋겠습니다.' }] };
   // The project menu's backup import recognises the file too.
-  await page.locator('input[type="file"][accept="application/json,.json"]:not([aria-label])').setInputFiles({ name: 'ai-suggestions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(notes)) });
+  await page.locator('input[type=file]').setInputFiles({ name: 'ai-suggestions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(notes)) });
   const review = page.locator('dialog.ai-review');
   await expect(review).toContainText('이전 폴더에 대한 제안입니다');
   await review.locator('#ai-review-apply').click();
