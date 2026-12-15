@@ -161,6 +161,10 @@ test('AI 작업 폴더를 만들고, Claude의 제안을 검사·반영한 뒤 �
   await expect(page.locator('#peer-comments')).toContainText('Claude(AI)');
   await goToStep(page, /점검·출력/);
   await expect(page.locator('.download-item').nth(1).locator('button')).toBeEnabled();
+  // The AI log keeps what was done, and the statement names only the checked section.
+  await expect(page.locator('#ai-log')).toContainText('확인 후 남긴 절 1개 · 확인 중 0개 · 버린 절 0개');
+  await expect(page.locator('#ai-statement')).toContainText('생성형 AI(Claude)는 현장교육연구보고서의 ‘');
+  await expect(page.locator('#ai-statement')).toContainText('‘문제 해결과 수업 실천’ 절 문장 다듬기와 수업 사진 설명 1건에 참고로 활용했으며');
 
   // Writing the folder again sets Claude's earlier answer aside, so it is not read as the new one.
   await page.locator('#ai-export').click();
@@ -212,6 +216,8 @@ test('설치 없이 Claude 채팅에 요청을 붙여넣고, 받은 답을 붙�
   await expect(page.locator('.outline button .outline-ai')).toHaveCount(0);
   await goToStep(page, /점검·출력/);
   await expect(page.locator('.download-item').nth(1).locator('button')).toBeEnabled();
+  await expect(page.locator('#ai-log')).toContainText('확인 후 남긴 절 0개 · 확인 중 0개 · 버린 절 1개');
+  await expect(page.locator('#ai-statement')).toHaveCount(0);
 
   // Text that holds no suggestions says so, and a browser that will not copy shows the request instead.
   await page.getByLabel('Claude의 답 붙여넣기').fill('고쳤습니다!');

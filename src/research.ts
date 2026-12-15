@@ -2,6 +2,7 @@ import { planPhrases, sectionBasis } from './wording';
 import { getProfile, isMaterialsContest, profile, type ContestProfile, type ProfileId } from './competition';
 import type { PeerReview } from './review';
 import { exportablePhotos, figureLines } from './photos';
+import type { AiLogEntry } from './submission';
 import { effectLabel, fixed, pText, smallSample, type PairedStats } from './statistics';
 import { defaultTool, gradeBandNote, lessonModel, lessonModels, toolId, toolLabels, toolSentence, toolTable, type LessonModel } from './content';
 
@@ -144,6 +145,12 @@ export type Project = {
   reviews?: PeerReview[];
   /** When the teacher reached each step; kept in this browser and the backup only, never sent anywhere. */
   stats?: ProjectStats;
+  /** What the teacher did with Claude's suggestions: actions and section titles, never the text. */
+  aiLog?: AiLogEntry[];
+  /** Items of the final check the teacher ticked, by id. */
+  checks?: string[];
+  /** The submission deadline as the teacher read it in the contest notice, YYYY-MM-DD. */
+  deadline?: string;
 };
 export type ProjectStats = { startedAt?: string; firstDraftAt?: string; exported?: Partial<Record<Kind, string>> };
 export const historyLimit = 10;

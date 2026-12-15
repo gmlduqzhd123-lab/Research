@@ -1,8 +1,9 @@
 import { aiBase, aiFiles, aiRequestKind, aiReviewer, aiSectionChars, aiSuggestionsKind, type AiRequest, type AiSource, type AiSuggestions } from './aiCheck';
-import { aiUseStatus, documentLabels, type ContestProfile } from './competition';
+import { aiUseStatus, documentLabels, getProfile, type ContestProfile } from './competition';
 import { exportablePhotos } from './photos';
 import { editBasis, replaceDraft, researchTitle, type Draft, type Kind, type Project, type Section } from './research';
 import { reviewLimit, type PeerReview } from './review';
+import { aiTarget, logAi, type AiLogEntry } from './submission';
 
 const official = (type?: string) => type === 'reference' ? 'reference' as const : 'official' as const;
 
@@ -72,6 +73,8 @@ export function applyAiSuggestions(project: Project, suggestions: AiSuggestions,
   if (!project.draft) throw new Error('초안을 만든 뒤 AI 제안을 불러올 수 있습니다.');
   let draft: Draft = project.draft;
   const taken = { sections: 0, captions: 0, notes: 0 };
+  const labels = documentLabels(getProfile(project.profileId));
+  const log: Omit<AiLogEntry, 'at'>[] = [];
   for (const suggestion of suggestions.sections) {
     if (!choice.sections.has(sectionKey(suggestion.kind, suggestion.id))) continue;
     const kind = suggestion.kind;
@@ -80,7 +83,10 @@ export function applyAiSuggestions(project: Project, suggestions: AiSuggestions,
       ...item, paragraphs: suggestion.paragraphs, edited: true, ai: true,
       basis: item.edited ? item.basis : editBasis(before, kind, item, project.profileId),
     }) };
-    if (draft !== before) taken.sections += 1;
+    if (draft !== before) {
+      taken.sections += 1;
+      log.push({ action: 'applied', target: aiTarget(labels, kind, draft[kind].find(item => item.id === suggestion.id)!.title) });
+    }
   }
   const captions = new Map(suggestions.captions.filter(item => choice.captions.has(item.photoId)).map(item => [item.photoId, item.caption]));
   const recaption = <T extends { photos?: Project['evidence']['photos'] }>(evidence: T): T => evidence.photos?.some(photo => captions.has(photo.id))
@@ -100,7 +106,9 @@ export function applyAiSuggestions(project: Project, suggestions: AiSuggestions,
       taken.notes = notes.length;
     }
   }
-  return { project: next, taken };
+  if (taken.captions) log.push({ action: 'applied', target: `사진 설명 ${taken.captions}건` });
+  if (taken.notes) log.push({ action: 'applied', target: `검토 의견 ${taken.notes}건` });
+  return { project: logAi(next, log, receivedAt), taken };
 }
 
 /** Clears the AI mark once the teacher has read the section; the text stays as edited text. */

@@ -747,11 +747,12 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       </>}
       {ready && step === 'evidence' && <Suspense fallback={stepFallback}><EvidenceForm profile={profile} evidence={project.evidence} classSize={project.inputs.count} planned={project.draft ? plannedLessons(project.draft.plan) : []} tool={toolId(project.inputs.tool, defaultTool(profileId))} hasDraft={hasDraft} inputsChanged={changes.inputs} pending={changes.evidence} saveLabel={saveLabel} confirmation={evidenceConfirmation}
         onChange={(evidence: Evidence) => { setEvidenceConfirmation(''); setProject(current => ({ ...current, evidence })); }}
-        onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup} /></Suspense>}
+        onApply={applyEvidence} onSetup={() => navigate('setup', 'generate-draft')} onSection={id => openSection('report', id)} onBackup={downloadBackup}
+        project={project} onDeadline={day => setProject(current => { const { deadline: _deadline, ...rest } = current; return day ? { ...rest, deadline: day } : rest; })} /></Suspense>}
       {ready && step === 'export' && project.draft && <Suspense fallback={stepFallback}><ExportPanel profile={profile} draft={project.draft} changes={changes} busy={busy} lastBackup={formatBackup(lastBackup)} findings={findings} ignoredCount={ignoredCount} onSummaryOpen={() => { setSummaryOpen(true); navigate('draft', 'editor-section'); }} onIgnore={ignoreFinding} onResetIgnored={() => setProject(current => ({ ...current, ignoredFindings: [] }))} onFinding={openFinding} onDownload={download} onDocx={kind => download(kind, 'docx')} reviews={project.reviews ?? []} onReviewRequest={requestReview} onPreview={setPreview} onBackup={downloadBackup}
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} onRenewLegacy={() => { navigate('draft'); void renewLegacy(); }}
         aiPending={claude.pending}
-        aiPanel={claude.panel} /></Suspense>}
+        aiPanel={claude.panel} project={project} onChecks={checks => setProject(current => ({ ...current, checks }))} /></Suspense>}
     </main>
     {claude.dialog}
     {reviewRequest && <Suspense fallback={null}><ReviewMode request={reviewRequest} onDownload={downloadFile} onClose={closeReview} /></Suspense>}

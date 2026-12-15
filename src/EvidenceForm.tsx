@@ -4,7 +4,8 @@ import { toolLabels, toolMetric, type ToolId } from './content';
 import type { ContestProfile } from './competition';
 import { Field, objectParticle } from './Field';
 import { PhotoPanel } from './PhotoPanel';
-import type { Photo } from './research';
+import type { Photo, Project } from './research';
+import { ScheduleCard } from './ScheduleCard';
 import { fixed, pairedTest, pText, readScorePairs, smallSample, type PairedStats } from './statistics';
 
 const statsLine = (stats: PairedStats) => `${stats.n}명${stats.excluded ? `(한쪽 점수 없는 ${stats.excluded}명 제외)` : ''} · 사전 M ${fixed(stats.beforeMean)}, SD ${fixed(stats.beforeSd)} · 사후 M ${fixed(stats.afterMean)}, SD ${fixed(stats.afterSd)} · ${stats.t === null || stats.p === null || stats.d === null ? '모든 학생의 변화 폭이 같아 검정할 수 없습니다' : `t(${stats.df}) = ${fixed(stats.t)}, ${pText(stats.p)}, d = ${fixed(stats.d)}`}`;
@@ -74,7 +75,7 @@ function MetricFields({ metric, index, classSize, onChange, onRemove }: { metric
   </div>;
 }
 
-export function EvidenceForm({ profile, evidence, classSize, planned, tool, hasDraft, inputsChanged, pending, saveLabel, confirmation, onChange, onApply, onSetup, onSection, onBackup }: {
+export function EvidenceForm({ profile, evidence, classSize, planned, tool, hasDraft, inputsChanged, pending, saveLabel, confirmation, onChange, onApply, onSetup, onSection, onBackup, project, onDeadline }: {
   profile: ContestProfile;
   evidence: Evidence;
   classSize: string;
@@ -90,6 +91,9 @@ export function EvidenceForm({ profile, evidence, classSize, planned, tool, hasD
   onSetup: () => void;
   onSection: (id: string) => void;
   onBackup: () => void;
+  /** The whole project, for the schedule; the form itself edits only the evidence. */
+  project: Project;
+  onDeadline: (day: string) => void;
 }) {
   // The last deleted record stays restorable until the next edit.
   const [removed, setRemoved] = useState<{ list: 'lessons'; index: number; item: Lesson; label: string } | { list: 'metrics'; index: number; item: Metric; label: string } | { list: 'references'; index: number; item: Reference; label: string } | { list: 'photos'; index: number; item: Photo; label: string } | null>(null);
@@ -229,8 +233,9 @@ export function EvidenceForm({ profile, evidence, classSize, planned, tool, hasD
         </div>
       </section>
     </div>
-    <div className="undo-toast" role="status">{removed && <><span>{removed.label}{objectParticle(removed.label)} 삭제했습니다.</span><button type="button" ref={undoButton} className="text-button" onClick={undoRemove}>되돌리기</button><button type="button" className="text-button" aria-label="삭제 안내 닫기" onClick={() => setRemoved(null)}>닫기</button></>}</div>
-    <aside className="subtle-card"><h2>문서에 반영되는 위치</h2><ol>{(profile.documents?.report.slice(2, 5) ?? ['실제 수업 운영', '검증과 결과', '결론과 제언']).map(title => <li key={title}>{title}</li>)}</ol><p>참고문헌은 ‘{profile.documents?.report[0] ?? '연구 배경과 목적'}’, ‘{profile.documents?.report[5] ?? '참고 자료와 부록'}’ 절에 들어갑니다. 교사가 편집한 문장과 직접 고친 표는 유지합니다. 자동 표는 지금 입력한 집계와 실행 기록으로 갱신합니다. 반영하기 전 초안은 버전 기록에 남습니다.</p></aside>
+    <div className="stack side-stack"><ScheduleCard project={project} onDeadline={onDeadline} />
+    <aside className="subtle-card"><h2>문서에 반영되는 위치</h2><ol>{(profile.documents?.report.slice(2, 5) ?? ['실제 수업 운영', '검증과 결과', '결론과 제언']).map(title => <li key={title}>{title}</li>)}</ol><p>참고문헌은 ‘{profile.documents?.report[0] ?? '연구 배경과 목적'}’, ‘{profile.documents?.report[5] ?? '참고 자료와 부록'}’ 절에 들어갑니다. 교사가 편집한 문장과 직접 고친 표는 유지합니다. 자동 표는 지금 입력한 집계와 실행 기록으로 갱신합니다. 반영하기 전 초안은 버전 기록에 남습니다.</p></aside></div>
     </div>
+    <div className="undo-toast" role="status">{removed && <><span>{removed.label}{objectParticle(removed.label)} 삭제했습니다.</span><button type="button" ref={undoButton} className="text-button" onClick={undoRemove}>되돌리기</button><button type="button" className="text-button" aria-label="삭제 안내 닫기" onClick={() => setRemoved(null)}>닫기</button></>}</div>
   </div>;
 }

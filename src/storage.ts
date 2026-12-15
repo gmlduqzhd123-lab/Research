@@ -1,6 +1,7 @@
 import { getProfile, isProfileId, profile, profiles, type ProfileId } from './competition';
 import { isPeerReview, reviewLimit, type PeerReview } from './review';
 import { photoLimit } from './photos';
+import { aiActions, aiLogLimit, checkLimit, isDay, type AiLogEntry } from './submission';
 import { evidenceEntered, blankLesson, blankMetric, historyLimit, metricLimit, referenceLimit, type Draft, type DraftVersion, type Evidence, type Metric, type Project, type ProjectStats, type Research } from './research';
 
 export type Snapshot = { revision: number; project: Project; savedAt?: string };
@@ -301,11 +302,20 @@ export function parseBackup(text: string): Project {
   const day = (item: unknown) => item === undefined || (typeof item === 'string' && item.length <= 40);
   if (stats !== undefined && !(record(stats) && day(stats.startedAt) && day(stats.firstDraftAt)
     && (stats.exported === undefined || (record(stats.exported) && day(stats.exported.plan) && day(stats.exported.report))))) throw new Error('백업의 작성 기록을 확인해 주세요.');
+  // The AI log, the final check and the deadline came with the submission tools; all optional.
+  const aiLog = value.aiLog;
+  if (aiLog !== undefined && !(Array.isArray(aiLog) && aiLog.length <= aiLogLimit && aiLog.every(item => record(item) && Object.keys(item).every(key => ['at', 'action', 'target'].includes(key))
+    && typeof item.at === 'string' && item.at.length <= 40 && aiActions.includes(item.action as AiLogEntry['action']) && typeof item.target === 'string' && item.target.length <= 200))) throw new Error('백업의 AI 활용 기록을 확인해 주세요.');
+  const checks = value.checks;
+  if (checks !== undefined && !(Array.isArray(checks) && checks.length <= checkLimit && checks.every(item => typeof item === 'string' && item.length <= 80))) throw new Error('백업의 제출 점검 기록을 확인해 주세요.');
+  const deadline = value.deadline;
+  if (deadline !== undefined && !isDay(deadline)) throw new Error('백업의 제출 마감일을 확인해 주세요.');
   return {
     version: 2, profileId, profileRevision: value.profileRevision, inputs: value.inputs as Research, evidence: value.evidence as Evidence, draft,
     history: history.map(item => ({ ...(item as DraftVersion), draft: readDraft((item as Record<string, unknown>).draft, 2) })),
     ignoredFindings: ignored as string[], name,
     ...(reviews ? { reviews: reviews as PeerReview[] } : {}), ...(stats ? { stats: stats as ProjectStats } : {}),
+    ...(aiLog ? { aiLog: aiLog as AiLogEntry[] } : {}), ...(checks ? { checks: checks as string[] } : {}), ...(deadline ? { deadline } : {}),
   };
 }
 

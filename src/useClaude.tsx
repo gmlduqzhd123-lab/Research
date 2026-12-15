@@ -14,6 +14,7 @@ import { exportablePhotos } from './photos';
 import { readPreference, writePreference } from './preferences';
 import type { Finding } from './privacy';
 import { aiSections, automaticDraft, automaticSection, newId, type Kind, type Project, type Section } from './research';
+import { aiTarget, logAi, type AiLogEntry } from './submission';
 
 const AiReview = lazy(() => import('./AiReview').then(module => ({ default: module.AiReview })));
 
@@ -232,10 +233,15 @@ export function useClaude({ project, setProject, profileId, slot, kind, changes,
     setNotice(parts ? `AI 제안을 반영했습니다: ${parts}.${sections ? ' ‘AI 제안’ 표시가 있는 절을 읽고 사실과 숫자를 확인한 뒤 ‘확인 완료’를 눌러 주세요. 반영 전 초안은 버전 기록에 있습니다.' : ''}` : '반영한 AI 제안이 없습니다.');
   }
 
+  const logged = (value: Project, action: AiLogEntry['action'], sectionId: string) => {
+    const title = value.draft?.[kind].find(item => item.id === sectionId)?.title;
+    return title ? logAi(value, [{ action, target: aiTarget(documentLabels(profile), kind, title) }]) : value;
+  };
+
   function confirm(sectionId: string) {
-    setProject(current => current.draft ? {
+    setProject(current => current.draft ? logged({
       ...current, draft: { ...current.draft, [kind]: current.draft[kind].map(item => item.id === sectionId ? confirmAiSection(item) : item) },
-    } : current);
+    }, 'confirmed', sectionId) : current);
     setNotice('AI 제안을 확인했습니다. 이 절은 직접 고친 문장으로 남습니다.');
   }
 
@@ -254,9 +260,9 @@ export function useClaude({ project, setProject, profileId, slot, kind, changes,
     })) return;
     const next = before ? discardAiSection(current, before) : automaticSection(draft, kind, sectionId, profileId);
     if (!next) return;
-    setProject(value => value.draft ? {
+    setProject(value => value.draft ? logged({
       ...value, draft: { ...value.draft, [kind]: value.draft[kind].map(item => item.id === sectionId ? next : item) },
-    } : value);
+    }, 'discarded', sectionId) : value);
     setUndo({ kind, section: current });
     setNotice(before ? 'AI 제안을 버리고 반영 전 문장으로 돌아갔습니다.' : 'AI 제안을 버리고 자동 문안으로 돌아갔습니다.');
   }
