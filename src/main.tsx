@@ -14,12 +14,14 @@ import { findingKey, scanProject, type Finding } from './privacy';
 import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { PrintPreview } from './PrintPreview';
-import { markStat, statsSummary, researchTitle, acceptReview, sectionBasis, contestProgress, projectProgress, changedFields, regenerate, relinkLessons, automaticSection, tableBasis, legacySections, type DataTable, type Draft, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
+import { markStat, statsSummary, researchTitle, acceptReview, sectionBasis, contestProgress, projectProgress, changedFields, regenerate, relinkLessons, automaticSection, tableBasis, legacySections, referenceLimit, type Reference, type DataTable, type Draft, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
 import { activeProjectPreference, allBackupPreference, backupPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
 import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
 import { defaultSlot, deleteProject, isBlankProject, listAllProjects, listProjects, makeFullBackup, newSlot, parseBackup, parseFullBackup, planRestore, projectLimit, putProject, saveProject, type SavedProject } from './storage';
 import { defaultTool, toolId } from './content';
+import { exportablePhotos } from './photos';
+import { getPhotos, photoFiles, photoIds, prunePhotos, restorePhotoFiles } from './photoStore';
 import './styles.css';
 
 const steps = [
@@ -124,6 +126,18 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     return () => { active = false; };
   }, [ready, projectMenu, profileId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const pruned = useRef(false);
+  useEffect(() => {
+    // Once a session, photos that no saved project uses any more are removed from the photo store.
+    if (!ready || pruned.current) return;
+    pruned.current = true;
+    listAllProjects().then(saved => {
+      const keep = new Set<string>();
+      for (const item of [...saved.map(entry => entry.project), project]) photoIds(item).forEach(id => keep.add(id));
+      return prunePhotos(keep);
+    }).catch(() => { /* Cleaning up can wait for the next visit. */ });
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     // The teacher's own timing starts with the first thing written; it stays in this browser and the backup.
     if (ready && !project.stats?.startedAt && projectProgress(project)) setProject(current => markStat(current, 'startedAt'));
@@ -194,8 +208,24 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     setNotice(`‘${finding.match}’을 식별 정보가 아닌 표현으로 표시했습니다. 같은 표현은 다시 표시하지 않습니다.`);
   }
 
-  function downloadBackup() {
-    downloadFile(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' }), `${profile.title} ${projects.length > 1 ? `${projectName(project)} ` : ''}연구 프로젝트 백업.json`.replace(/[\\/:*?"<>|]/g, ' '));
+  /** Fields chosen from a plan the teacher wrote; cited works go to the evidence's reference list. */
+  function importPlan(patch: Partial<Research>, references: Omit<Reference, 'id'>[]) {
+    const fields = Object.keys(patch).length;
+    setProject(current => {
+      const existing = current.evidence.references ?? [];
+      const added = references.filter(item => !existing.some(other => other.title.trim() === item.title.trim() && other.author.trim() === item.author.trim()))
+        .map(item => ({ ...item, id: newId() }));
+      return { ...current, inputs: { ...current.inputs, ...patch }, evidence: added.length ? { ...current.evidence, references: [...existing, ...added].slice(0, referenceLimit) } : current.evidence };
+    });
+    setErrors({});
+    setNotice(`계획서에서 ${fields ? `${fields}개 항목` : ''}${fields && references.length ? '과 ' : ''}${references.length ? `참고문헌 ${references.length}건` : ''}을 넣었습니다. 내용을 확인한 뒤 초안을 만들어 주세요.`);
+  }
+
+  async function downloadBackup() {
+    // Photos travel with the backup as JPEG data, so another device gets them back.
+    const files = await photoFiles(photoIds(project)).catch(() => ({}));
+    const value = Object.keys(files).length ? { ...project, photoFiles: files } : project;
+    downloadFile(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json;charset=utf-8' }), `${profile.title} ${projects.length > 1 ? `${projectName(project)} ` : ''}연구 프로젝트 백업.json`.replace(/[\\/:*?"<>|]/g, ' '));
     const now = new Date().toISOString();
     writePreference(backupPreference(profileId, slot), now);
     setLastBackup(now);
@@ -504,12 +534,16 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     try {
       // The writers and their templates load only when a teacher downloads a file.
       const missing = () => { throw new Error('파일 생성 모듈을 불러오지 못했습니다. 새 버전이 배포되었을 수 있으니 새로고침한 뒤 다시 시도해 주세요.'); };
+      const figures = kind === 'report' ? exportablePhotos(project.draft.evidence) : [];
+      const blobs = await getPhotos(figures.map(photo => photo.id)).catch(() => new Map<string, Blob>());
+      const images = new Map(await Promise.all([...blobs].map(async ([id, blob]) => [id, new Uint8Array(await blob.arrayBuffer())] as const)));
       const file = format === 'hwpx'
-        ? await (await import('./hwpx').catch(missing)).makeHwpx(project.draft, kind, profileId)
-        : await (await import('./docx').catch(missing)).makeDocx(project.draft, kind, profileId);
+        ? await (await import('./hwpx').catch(missing)).makeHwpx(project.draft, kind, profileId, images)
+        : await (await import('./docx').catch(missing)).makeDocx(project.draft, kind, profileId, images);
       downloadFile(file, `${profile.title} ${labels[kind]}.${format}`);
       setProject(current => markStat(current, kind));
-      setNotice(`${labels[kind]} ${format.toUpperCase()}를 내려받았습니다.`);
+      const missingPhotos = figures.length - images.size;
+      setNotice(`${labels[kind]} ${format.toUpperCase()}를 내려받았습니다.${figures.length ? ` 수업 사진 ${images.size}장을 넣었습니다.` : ''}${missingPhotos ? ` 사진 파일을 찾지 못한 ${missingPhotos}장은 설명만 남겼습니다.` : ''}`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '파일 생성에 실패했습니다.');
     } finally { setBusy(null); }
@@ -541,7 +575,9 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       const projects = entries.filter(item => !isBlankProject(item));
       if (!projects.length) { setNotice('아직 백업할 작업이 없습니다.'); return; }
       const now = new Date().toISOString();
-      downloadFile(new Blob([makeFullBackup(projects, now)], { type: 'application/json;charset=utf-8' }), `연구대회 작업실 전체 백업 ${now.slice(0, 10)}.json`);
+      const ids = new Set(projects.flatMap(item => [...photoIds(item)]));
+      const files = await photoFiles(ids).catch(() => ({}));
+      downloadFile(new Blob([makeFullBackup(projects, now, files)], { type: 'application/json;charset=utf-8' }), `연구대회 작업실 전체 백업 ${now.slice(0, 10)}.json`);
       writePreference(allBackupPreference, now);
       setAllBackup(now);
       const contests = new Set(projects.map(item => item.profileId)).size;
@@ -551,7 +587,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     }
   }
 
-  async function restoreAll(incoming: Project[]) {
+  async function restoreAll(incoming: Project[], files: unknown) {
     await store.flush();
     const saved = (await listAllProjects()).filter(item => item.slot !== slot);
     const plan = planRestore([...saved, { slot, project }], incoming, newId);
@@ -560,6 +596,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     const contests = new Set(plan.writes.map(item => item.project.profileId)).size;
     if (!await ask({ title: '전체 백업을 불러올까요?', message: `대회 ${contests}개의 프로젝트 ${plan.writes.length}개를 이 브라우저에 추가합니다. 이미 작성한 프로젝트는 지우거나 덮어쓰지 않습니다.`, confirmLabel: '불러오기' })) return;
     const opened = plan.writes.find(item => item.slot === slot);
+    await restorePhotoFiles(files, new Set(plan.writes.flatMap(item => [...photoIds(item.project)]))).catch(() => 0);
     let failed = 0;
     for (const item of plan.writes) {
       if (item === opened) continue;
@@ -580,7 +617,8 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     event.target.value = '';
     if (!file) return;
     try {
-      if (file.size > 20_000_000) throw new Error('20MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
+      // Backups with photos are larger: about 0.3 MB a photo.
+      if (file.size > 200_000_000) throw new Error('200MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
       const text = await file.text();
       const review = parseReviewFile(text);
       if (review?.type === 'request') { setProjectMenu(false); setReviewRequest(review.request); return; }
@@ -593,12 +631,14 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
         return;
       }
       const all = parseFullBackup(text);
-      if (all) { setProjectMenu(false); await restoreAll(all); return; }
-      if (file.size > 5_000_000) throw new Error('5MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
+      const files = (JSON.parse(text) as { photoFiles?: unknown }).photoFiles;
+      if (all) { setProjectMenu(false); await restoreAll(all, files); return; }
+      if (file.size > 40_000_000) throw new Error('40MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
       const restored = parseBackup(text);
       if (restored.profileId !== profileId) throw new Error(`대회 선택에서 ${getProfile(restored.profileId).title}을 선택한 뒤 백업을 불러오세요.`);
       setProjectMenu(false);
       if (projectProgress(project) && !await ask({ title: '현재 작업을 백업 파일로 바꿀까요?', message: `${profile.title}에서 작성 중인 내용이 백업 파일의 내용으로 바뀝니다.`, confirmLabel: '불러오기', danger: true })) return;
+      const photos = await restorePhotoFiles(files, photoIds(restored)).catch(() => 0);
       setProject(restored);
       setEvidenceConfirmation('');
       setProjectMenu(false);
@@ -606,7 +646,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       navigate(restored.draft ? 'draft' : 'setup');
       setKind('plan');
       setSectionId('');
-      setNotice('연구 프로젝트를 불러왔습니다.');
+      setNotice(`연구 프로젝트를 불러왔습니다.${photos ? ` 수업 사진 ${photos}장도 함께 불러왔습니다.` : ''}`);
     } catch (error) {
       setNotice(error instanceof SyntaxError ? '백업 파일의 JSON 형식을 읽을 수 없습니다.' : error instanceof Error ? error.message : '백업을 읽을 수 없습니다.');
     }
@@ -662,7 +702,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
       </div>
       {!ready && <div className="surface" role="status">저장한 프로젝트를 확인하고 있습니다…</div>}
       {ready && step === 'setup' && <div className="setup-layout">
-        <ResearchForm profile={profile} values={project.inputs} errors={errors} onChange={setInput} onSubmit={generate} onExample={() => loadExample()} onFullExample={() => loadExample(true)} />
+        <ResearchForm profile={profile} values={project.inputs} errors={errors} onChange={setInput} onSubmit={generate} onExample={() => loadExample()} onFullExample={() => loadExample(true)} onImport={importPlan} />
         <SetupGuide profile={profile} />
       </div>}
       {ready && step === 'draft' && project.draft && <>

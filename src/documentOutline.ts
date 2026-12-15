@@ -1,8 +1,9 @@
 import { documentLabels, getProfile, isMaterialsContest, type ProfileId } from './competition';
 import { researchTitle, summaryItems, type DataTable, type Draft, type Kind } from './research';
+import { exportablePhotos, figureCaption, figureSize } from './photos';
 
 export type Marker = 'STUDIO_KIND' | 'STUDIO_TITLE' | 'STUDIO_META' | 'STUDIO_NOTICE' | 'STUDIO_HEADING' | 'STUDIO_SUBHEAD'
-  | 'STUDIO_BODY' | 'STUDIO_TOC_HEADER' | 'STUDIO_TOC_LINE';
+  | 'STUDIO_BODY' | 'STUDIO_TOC_HEADER' | 'STUDIO_TOC_LINE' | 'STUDIO_FIGURE';
 
 /**
  * One paragraph or table of an exported document. `preview` is the text the HWPX preview gets for
@@ -10,7 +11,9 @@ export type Marker = 'STUDIO_KIND' | 'STUDIO_TITLE' | 'STUDIO_META' | 'STUDIO_NO
  */
 export type Block =
   | { type: 'line'; marker: Marker; text: string; pageBreak?: boolean; preview?: string | false }
-  | { type: 'table'; table: DataTable };
+  | { type: 'table'; table: DataTable }
+  /** A classroom photo, `width` and `height` in millimetres as printed, with its caption below. */
+  | { type: 'image'; id: string; caption: string; width: number; height: number };
 
 /**
  * The order and wording of everything in a plan or report: cover lines, the summary, the contents,
@@ -74,6 +77,10 @@ export function documentOutline(draft: Draft, kind: Kind, id: ProfileId) {
     }
     if (section.table && section.tableEdited) line('STUDIO_NOTICE', section.tableReview ? '교사 수정 표 · 근거가 바뀜, 숫자와 차시 재확인 필요' : '교사 수정 표 · 근거 직접 확인', false, false);
     if (section.table) blocks.push({ type: 'table', table: section.table });
+    // Photos follow the lesson log of the report, in lesson order.
+    if (kind === 'report' && section.id === 'practice') {
+      exportablePhotos(draft.evidence).forEach((photo, index) => blocks.push({ type: 'image', id: photo.id, caption: figureCaption(photo, index + 1, draft.evidence.lessons), ...figureSize(photo) }));
+    }
   });
   return { title, blocks };
 }

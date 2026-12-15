@@ -104,6 +104,35 @@ test('표 고치기, 표 재확인, 차시 연결 대화상자, 자료전 입력
   await check(page, '자료전 수업 설계 입력');
 });
 
+test('수업 사진, 얼굴 가리기, 계획서 불러오기에도 중간 이상 접근성 위반이 없고 좁은 화면에서 넘치지 않는다', async ({ page }) => {
+  await startContest(page, '전국현장교육연구대회');
+  await page.locator('#open-plan-import').click();
+  await page.locator('#plan-paste').fill('연구 주제: 그림책 토의 수업\nⅠ. 연구의 필요성\n친구의 마음을 짐작하는 질문에 짧게 답한다.\nⅡ. 연구 방법\n변화를 살필 것이다.');
+  await page.locator('#plan-paste-read').click();
+  await expect(page.locator('#plan-future')).toBeVisible();
+  await check(page, '계획서 불러오기', 'dialog');
+  await page.locator('dialog.plan-import').getByRole('button', { name: '닫기' }).click();
+  await makeExampleDraft(page);
+  await goToStep(page, /실행·근거/);
+  const picture = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 800; canvas.height = 600;
+    canvas.getContext('2d')!.fillRect(100, 100, 200, 200);
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  });
+  await page.locator('input[aria-label="수업 사진 파일"]').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(picture, 'base64') });
+  await expect(page.locator('.photo-card img')).toHaveCount(1);
+  await check(page, '수업 사진');
+  await page.locator('#photo-0-mask').click();
+  await page.locator('#add-mask').click();
+  await check(page, '얼굴 가리기', 'dialog');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.photo-editor')).toBeHidden();
+  await page.setViewportSize({ width: 375, height: 800 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
 test.describe('비밀번호 화면', () => {
   test.use({ storageState: { cookies: [], origins: [] } });
   test('비밀번호 화면과 오류 안내에 중간 이상 접근성 위반이 없다', async ({ page }) => {
