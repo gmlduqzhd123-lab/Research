@@ -1,10 +1,44 @@
 import { useEffect, useRef, useState } from 'react';
-import { blankLesson, blankMetric, blankReference, referenceKinds, unlinkedLessons, levelsMismatch, referenceLimit, plannedStatus, lessonDateIssues, lessonStatusLabels, metricLimit, newId, type LessonStatus, evidenceEntered, summarizeMetric, type Evidence, type Lesson, type Metric, type Reference, type ReferenceKind } from './research';
+import { blankLesson, blankMetric, blankReference, referenceKinds, unlinkedLessons, levelsMismatch, referenceLimit, plannedStatus, lessonDateIssues, lessonStatusLabels, metricLimit, newId, type LessonStatus, evidenceEntered, meanText, metricStats, summarizeMetric, type Evidence, type Lesson, type Metric, type Reference, type ReferenceKind } from './research';
 import { toolLabels, toolMetric, type ToolId } from './content';
 import type { ContestProfile } from './competition';
 import { Field, objectParticle } from './Field';
 import { PhotoPanel } from './PhotoPanel';
 import type { Photo } from './research';
+import { fixed, pairedTest, pText, readScorePairs, smallSample, type PairedStats } from './statistics';
+
+const statsLine = (stats: PairedStats) => `${stats.n}명${stats.excluded ? `(한쪽 점수 없는 ${stats.excluded}명 제외)` : ''} · 사전 M ${fixed(stats.beforeMean)}, SD ${fixed(stats.beforeSd)} · 사후 M ${fixed(stats.afterMean)}, SD ${fixed(stats.afterSd)} · ${stats.t === null || stats.p === null || stats.d === null ? '모든 학생의 변화 폭이 같아 검정할 수 없습니다' : `t(${stats.df}) = ${fixed(stats.t)}, ${pText(stats.p)}, d = ${fixed(stats.d)}`}`;
+
+/**
+ * Scores pasted from a spreadsheet give the means, standard deviations and a paired t-test. Only those
+ * figures are kept with the metric; the scores live in this box until it is applied or closed.
+ */
+function ScoreTest({ metric, index, onChange }: { metric: Metric; index: number; onChange: (metric: Metric) => void }) {
+  const [scores, setScores] = useState('');
+  const read = scores.trim() ? readScorePairs(scores) : null;
+  const preview = read && !read.errors.length ? pairedTest(read.pairs, read.excluded) : null;
+  const kept = metricStats(metric);
+  const apply = (stats: PairedStats) => {
+    onChange({
+      ...metric, before: meanText(stats.beforeMean), after: meanText(stats.afterMean), beforeN: String(stats.n), afterN: String(stats.n), sameGroup: true, stats,
+      missing: metric.missing.trim() || (stats.excluded ? `사전·사후 중 한쪽 점수가 없는 ${stats.excluded}명은 두 시점 모두에서 제외` : ''),
+    });
+    setScores('');
+  };
+  const clear = () => { const { stats: _stats, ...rest } = metric; onChange(rest); };
+  return <details className="score-test" open={Boolean(metric.stats) || undefined}>
+    <summary>학생별 점수로 검정하기 <span>선택 · 점수는 저장하지 않습니다</span></summary>
+    <p className="field-note" id={`metric-${index}-scores-note`}>스프레드시트에서 사전·사후 점수 두 열만 복사해 붙여넣습니다(한 줄에 한 학생, 이름·번호 열은 빼고). 평균·표준편차·대응표본 t검정·효과 크기만 계산해 이 지표에 남기고, 붙여넣은 점수는 저장하지 않습니다.</p>
+    <label htmlFor={`metric-${index}-scores`}>사전·사후 점수</label>
+    <textarea id={`metric-${index}-scores`} rows={4} value={scores} aria-describedby={`metric-${index}-scores-note`} placeholder={'예:\n70\t75\n82\t85'} onChange={event => setScores(event.target.value)} />
+    {read && read.errors.length > 0 && <p className="inline-note alert-note" role="status">두 점수로 읽지 못한 줄이 있습니다: {read.errors.slice(0, 3).join(', ')}. 숫자 두 개만 남겨 주세요.</p>}
+    {read && !read.errors.length && !preview && <p className="inline-note" role="status">두 점수가 모두 있는 학생이 2명 이상이어야 계산합니다.</p>}
+    {preview && <div className="inline-note" role="status" id={`metric-${index}-scores-preview`}>{statsLine(preview)}{preview.n < smallSample ? ` · 유효 인원이 ${smallSample}명보다 적어 보고서에 해석 주의를 함께 씁니다.` : ''}
+      <div className="score-actions"><button type="button" className="button light" id={`metric-${index}-scores-apply`} onClick={() => apply(preview)}>집계에 넣기</button></div></div>}
+    {kept && <p className="inline-note" id={`metric-${index}-stats`}>보고서에 넣는 검정 결과: {statsLine(kept)} <button type="button" className="text-button" onClick={clear}>검정 결과 지우기</button></p>}
+    {metric.stats && !kept && <p className="inline-note alert-note" id={`metric-${index}-stats`}>집계 값이나 비교 조건을 바꿔 검정 결과를 보고서에서 뺐습니다. 다시 계산하려면 점수를 붙여넣어 주세요. <button type="button" className="text-button" onClick={clear}>검정 결과 지우기</button></p>}
+  </details>;
+}
 
 function MetricFields({ metric, index, classSize, onChange, onRemove }: { metric: Metric; index: number; classSize: string; onChange: (metric: Metric) => void; onRemove: () => void }) {
   const update = <K extends keyof Metric>(key: K, value: Metric[K]) => onChange({ ...metric, [key]: value });
@@ -34,6 +68,7 @@ function MetricFields({ metric, index, classSize, onChange, onRemove }: { metric
       {(levelsMismatch(metric.levelsBefore, metric.beforeN) || levelsMismatch(metric.levelsAfter, metric.afterN)) && <p className="inline-note alert-note" id={`metric-${index}-levels`}>상·중·하 인원의 합이 같은 시점의 유효 인원과 같아야 보고서 표에 넣습니다.</p>}
     </fieldset>
     <label className="check-field"><input type="checkbox" checked={metric.sameGroup} onChange={e => update('sameGroup', e.target.checked)} /> 같은 학생을 동일한 지표와 단위로 비교했습니다.</label>
+    {metric.unit.trim() !== '명' && <ScoreTest metric={metric} index={index} onChange={onChange} />}
     {overClass && <div className="inline-note alert-note" id={`metric-${index}-over`}>유효 인원이 연구 기본 정보의 인원({classSize.trim()}명)보다 많습니다. 다른 학급의 집계가 섞이지 않았는지 확인해 주세요. 확인 전까지 변화량을 비교하지 않습니다.</div>}
     {metric.before && metric.after && !overClass && <div className="inline-note" role="status">{comparable ? `사후 − 사전: ${difference! > 0 ? '+' : ''}${difference}${metric.unit.trim() === '%' ? '%p' : ` ${metric.unit}`}${shares.before !== null && shares.after !== null ? ` (유효 인원 중 ${shares.before}% → ${shares.after}%)` : ''}` : !countsFit ? '단위가 ‘명’인 지표는 0 이상, 유효 인원 이하의 정수로 적어 주세요.' : (validValues ? '비교 조건을 확인하기 전까지 변화량 해석을 보류합니다.' : '집계값과 단위를 확인해 주세요.')}</div>}
   </div>;
@@ -184,6 +219,8 @@ export function EvidenceForm({ profile, evidence, classSize, planned, tool, hasD
         {evidence.metrics.map((metric, index) => <MetricFields key={metric.id} metric={metric} index={index} classSize={classSize}
           onChange={next => change({ ...evidence, metrics: evidence.metrics.map(item => item.id === metric.id ? next : item) })}
           onRemove={() => removeMetric(index)} />)}
+        {evidence.metrics.length > 0 && <label className="check-field"><input id="metric-charts" type="checkbox" checked={Boolean(evidence.charts)} aria-describedby="metric-charts-note" onChange={e => change({ ...evidence, charts: e.target.checked || undefined })} /> 보고서에 사전·사후 그래프 넣기</label>}
+        {evidence.metrics.length > 0 && <p className="field-note" id="metric-charts-note">같은 단위로 비교할 수 있는 지표를 막대그래프로 그려 ‘결과’ 절 뒤에 넣습니다. 그래프 하나가 약 반 쪽을 차지하니 분량 제한을 함께 확인해 주세요.</p>}
         <div className="evidence-actions">
           <p role="status">{status}</p>
           {!hasDraft || inputsChanged

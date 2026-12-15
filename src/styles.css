@@ -521,3 +521,9 @@ body.has-preview { overflow: hidden; }
 .ai-chat #ai-chat-request { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .ai-chat .ai-actions { margin-top: 6px; }
 .step-loading { margin: 32px auto; text-align: center; color: var(--muted); font-size: 14px; }
+.score-test { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; }
+.score-test summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.score-test summary span { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.score-test label { font-size: 13px; font-weight: 600; }
+.score-test textarea { width: 100%; box-sizing: border-box; border: 1px solid #d3dcec; border-radius: 8px; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.score-test .score-actions { margin-top: 8px; }

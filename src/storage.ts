@@ -190,6 +190,12 @@ const shortText = (value: unknown): value is string => typeof value === 'string'
 const textFields = (value: unknown, keys: string[]) => record(value) && keys.every(key => shortText(value[key]));
 const optionalBoolean = (value: unknown) => value === undefined || typeof value === 'boolean';
 // Fields added after version 2 shipped; older projects simply lack them.
+/** A paired test kept with a metric: numbers only, never the students' scores. */
+const statNumbers = ['n', 'excluded', 'beforeMean', 'beforeSd', 'afterMean', 'afterSd', 'diffMean', 'diffSd', 'df'];
+const optionalStats = (value: unknown) => value === undefined || (record(value)
+  && Object.keys(value).every(key => [...statNumbers, 't', 'p', 'd'].includes(key))
+  && statNumbers.every(key => typeof value[key] === 'number' && Number.isFinite(value[key]))
+  && ['t', 'p', 'd'].every(key => value[key] === null || (typeof value[key] === 'number' && Number.isFinite(value[key]))));
 const optionalText = (value: unknown, keys: string[], max = 200) => record(value) && keys.every(key => value[key] === undefined || (typeof value[key] === 'string' && (value[key] as string).length <= max));
 const isInputs = (value: unknown) => textFields(value, ['title', 'subject', 'grade', 'count', 'baseline', 'goal', 'unit', 'period'])
   && optionalText(value, ['model', 'tasks', 'perTask', 'tool']) && optionalText(value, ['standards', 'terms'], 1000) && optionalText(value, ['method'], 1500);
@@ -216,8 +222,8 @@ function isEvidence(value: unknown) {
   return record(value) && Array.isArray(value.lessons) && value.lessons.length <= 40
     && value.lessons.every(lesson => textFields(lesson, ['id', 'date', 'activity', 'observation', 'planned', 'note']) && statuses.has((lesson as Record<string, unknown>).status as string) && optionalText(lesson, ['participants', 'artifact']))
     && Array.isArray(value.metrics) && value.metrics.length <= metricLimit
-    && value.metrics.every(metric => textFields(metric, ['id', ...metricText, 'missing']) && typeof (metric as Record<string, unknown>).sameGroup === 'boolean' && optionalText(metric, ['beforeDate', 'afterDate', 'levelsBefore', 'levelsAfter']))
-    && isReferences(value.references) && isPhotos(value.photos) && optionalBoolean(value.photoConsent);
+    && value.metrics.every(metric => textFields(metric, ['id', ...metricText, 'missing']) && typeof (metric as Record<string, unknown>).sameGroup === 'boolean' && optionalText(metric, ['beforeDate', 'afterDate', 'levelsBefore', 'levelsAfter']) && optionalStats((metric as Record<string, unknown>).stats))
+    && isReferences(value.references) && isPhotos(value.photos) && optionalBoolean(value.photoConsent) && optionalBoolean(value.charts);
 }
 
 /** Version 1 kept one measurement and no link to the plan. */

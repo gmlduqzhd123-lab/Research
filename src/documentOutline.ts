@@ -1,5 +1,5 @@
 import { documentLabels, getProfile, isMaterialsContest, type ProfileId } from './competition';
-import { researchTitle, summaryItems, type DataTable, type Draft, type Kind } from './research';
+import { chartSize, reportCharts, researchTitle, summaryItems, type DataTable, type Draft, type Kind } from './research';
 import { exportablePhotos, figureCaption, figureSize } from './photos';
 
 export type Marker = 'STUDIO_KIND' | 'STUDIO_TITLE' | 'STUDIO_META' | 'STUDIO_NOTICE' | 'STUDIO_HEADING' | 'STUDIO_SUBHEAD'
@@ -80,6 +80,11 @@ export function documentOutline(draft: Draft, kind: Kind, id: ProfileId) {
     // Photos follow the lesson log of the report, in lesson order.
     if (kind === 'report' && section.id === 'practice') {
       exportablePhotos(draft.evidence).forEach((photo, index) => blocks.push({ type: 'image', id: photo.id, caption: figureCaption(photo, index + 1, draft.evidence.lessons), ...figureSize(photo) }));
+    }
+    // Charts follow the results table, numbered after the photos.
+    if (kind === 'report' && section.id === 'results') {
+      const photos = exportablePhotos(draft.evidence).length;
+      reportCharts(draft.evidence, draft.inputs.count).forEach((chart, index) => blocks.push({ type: 'image', id: chart.id, caption: `[그림 ${photos + index + 1}] ${chart.title}`, ...chartSize }));
     }
   });
   return { title, blocks };
