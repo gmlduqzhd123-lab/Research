@@ -23,7 +23,7 @@ export function estimatePages(sections: readonly Section[]) {
       for (const row of section.table.rows) total += 1.2 * Math.max(...row.map(cell => lines(cell, pageModel.cellChars)));
     }
   }
-  return Math.max(0.1, Math.round(total / pageModel.linesPerPage * 10) / 10);
+  return Math.max(0.1, Math.round((total / pageModel.linesPerPage) * 10) / 10);
 }
 
 /** Estimated pages against the contest's page limit, when the official guide gives one. */
@@ -32,8 +32,11 @@ export function pageEstimate(profile: Pick<ContestProfile, 'pageLimit'>, draft: 
   if (!limit) return null;
   const sections = draft[limit.kind].filter(section => limit.appendix || section.id !== 'appendix');
   // Photos go only in the report, each with its caption.
-  const figures = limit.kind === 'report'
-    ? exportablePhotos(draft.evidence).reduce((sum, photo) => sum + figureLines(photo), 0) + reportCharts(draft.evidence, draft.inputs.count).length * chartLines : 0;
+  const figures =
+    limit.kind === 'report'
+      ? exportablePhotos(draft.evidence).reduce((sum, photo) => sum + figureLines(photo), 0) +
+        reportCharts(draft.evidence, draft.inputs.count).length * chartLines
+      : 0;
   return { ...limit, estimate: Math.round((estimatePages(sections) + figures / pageModel.linesPerPage) * 10) / 10 };
 }
 
@@ -47,7 +50,10 @@ export const kftaSummary = ['연구의 필요성 및 목적', '연구 대상 및
 export function summaryHeadings(profileId: ProfileId): readonly string[] | null {
   const contest = getProfile(profileId);
   if (!contest.documents?.summaryLabel) return null;
-  return contest.documents.summaryHeadings ?? (isMaterialsContest(profileId) ? materialsSummary : contest.layout === 'digital' ? digitalSummary : kftaSummary);
+  return (
+    contest.documents.summaryHeadings ??
+    (isMaterialsContest(profileId) ? materialsSummary : contest.layout === 'digital' ? digitalSummary : kftaSummary)
+  );
 }
 
 export const summaryItemChars = 175;
@@ -72,7 +78,12 @@ export function autoSummary(draft: Draft, profileId: ProfileId) {
   const bodyStart = draft.report[0].paragraphs[1] ?? draft.inputs.goal;
   const reportedResult = draft.report[3].paragraphs[0];
   const values = isMaterialsContest(profileId)
-    ? [bodyStart, draft.report[1].paragraphs[0], '주자료·보조자료별 자료명과 수량 입력 필요', `${draft.report[2].paragraphs[0]} ${reportedResult}`]
+    ? [
+        bodyStart,
+        draft.report[1].paragraphs[0],
+        '주자료·보조자료별 자료명과 수량 입력 필요',
+        `${draft.report[2].paragraphs[0]} ${reportedResult}`,
+      ]
     : [bodyStart, draft.report[1].paragraphs[0], draft.report[2].paragraphs[0], reportedResult, draft.report[4].paragraphs[0]];
   return headings.map((_, index) => clipSentences(values[index] ?? '') || '연구 내용 입력 필요');
 }
@@ -93,7 +104,10 @@ export function summaryCheck(draft: Draft, profileId: ProfileId) {
   const items = summaryItems(draft, profileId);
   if (!items) return null;
   const limit = getProfile(profileId).summaryLimit;
-  const estimate = estimatePages([{ id: 'summary', title: '요약서', paragraphs: [researchTitle(draft.inputs)] }, ...items.map((item, index) => ({ id: `s${index}`, title: item.heading, paragraphs: item.text.split('\n') }))]);
+  const estimate = estimatePages([
+    { id: 'summary', title: '요약서', paragraphs: [researchTitle(draft.inputs)] },
+    ...items.map((item, index) => ({ id: `s${index}`, title: item.heading, paragraphs: item.text.split('\n') })),
+  ]);
   const pending = items.filter(item => !item.text.trim() || /입력 필요|확정 필요/.test(item.text)).map(item => item.heading);
   return { items, limit, estimate, pending, over: Boolean(limit && estimate > limit.pages) };
 }

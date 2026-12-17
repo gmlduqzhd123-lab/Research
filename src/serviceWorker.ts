@@ -9,11 +9,19 @@ export function registerServiceWorker() {
     // A new worker takes control right after a deploy; the open page still runs the old code.
     let hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadController) { updateAvailable = true; window.dispatchEvent(new Event(updateEvent)); }
+      if (hadController) {
+        updateAvailable = true;
+        window.dispatchEvent(new Event(updateEvent));
+      }
       hadController = true;
     });
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then(registration => {
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') registration.update().catch(() => {}); });
-    }).catch(() => {});
+    navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .then(registration => {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') registration.update().catch(() => {});
+        });
+      })
+      .catch(() => {});
   });
 }

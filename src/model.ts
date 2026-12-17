@@ -35,7 +35,13 @@ export type LessonStatus = 'done' | 'changed' | 'skipped';
 
 /** One lesson as it actually ran, linked to the planned lesson it carries out. */
 export type Lesson = {
-  id: string; date: string; activity: string; observation: string; planned: string; status: LessonStatus; note: string;
+  id: string;
+  date: string;
+  activity: string;
+  observation: string;
+  planned: string;
+  status: LessonStatus;
+  note: string;
   /** Students who actually took part, when it differs from the class or is worth recording. */
   participants?: string;
   /** Where the anonymised student work is kept, e.g. “부록 3 활동지”. */
@@ -97,7 +103,9 @@ export type Photo = {
 };
 
 export type Evidence = {
-  lessons: Lesson[]; metrics: Metric[]; references?: Reference[];
+  lessons: Lesson[];
+  metrics: Metric[];
+  references?: Reference[];
   photos?: Photo[];
   /** The teacher confirmed portrait consent for the people in the photos; reports show photos only then. */
   photoConsent?: boolean;
@@ -113,7 +121,12 @@ export type DataTable = { title: string; headers: [string, string, string, strin
 export const tableRowLimit = 40;
 
 export type Section = {
-  id: string; title: string; paragraphs: string[]; table?: DataTable; missing?: boolean; edited?: boolean;
+  id: string;
+  title: string;
+  paragraphs: string[];
+  table?: DataTable;
+  missing?: boolean;
+  edited?: boolean;
   /** Fingerprint of the automatic text and table an edited section started from. */
   basis?: string;
   /** The newer automatic text, kept when the evidence behind an edited section changed; the teacher re-checks it. */
@@ -131,7 +144,10 @@ export type Section = {
 };
 
 export type Draft = {
-  inputs: Research; evidence: Evidence; plan: Section[]; report: Section[];
+  inputs: Research;
+  evidence: Evidence;
+  plan: Section[];
+  report: Section[];
   /** Summary items the teacher wrote, aligned with the contest's summary headings; `null` keeps the automatic text. */
   summary?: (string | null)[];
 };
@@ -176,7 +192,17 @@ export const kindLabels: Record<Kind, string> = { plan: '연구계획서', repor
 
 export const blankResearch: Research = { title: '', subject: '', grade: '', count: '', baseline: '', goal: '', unit: '', period: '' };
 
-export const blankMetric: Metric = { id: 'metric', label: '', unit: '', before: '', beforeN: '', after: '', afterN: '', sameGroup: false, missing: '' };
+export const blankMetric: Metric = {
+  id: 'metric',
+  label: '',
+  unit: '',
+  before: '',
+  beforeN: '',
+  after: '',
+  afterN: '',
+  sameGroup: false,
+  missing: '',
+};
 
 export const blankLesson: Lesson = { id: 'lesson', date: '', activity: '', observation: '', planned: '', status: 'done', note: '' };
 
@@ -187,7 +213,15 @@ export const blankReference: Reference = { id: 'reference', author: '', year: ''
 export const newId = () => globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 export const newProject = (profileId: ProfileId): Project => ({
-  version: 2, profileId, profileRevision: getProfile(profileId).revision, inputs: blankResearch, evidence: blankEvidence, draft: null, history: [], ignoredFindings: [], name: '',
+  version: 2,
+  profileId,
+  profileRevision: getProfile(profileId).revision,
+  inputs: blankResearch,
+  evidence: blankEvidence,
+  draft: null,
+  history: [],
+  ignoredFindings: [],
+  name: '',
 });
 
 export const lessonStatusLabels: Record<LessonStatus, string> = { done: '계획대로 실행', changed: '바꿔서 실행', skipped: '실행하지 못함' };
@@ -199,10 +233,19 @@ export function tidy(text: string) {
 }
 
 export function researchTitle(research: Research) {
-  return tidy(research.title) || `초등 ${research.grade || '학년 미정'}${research.grade ? '학년' : ''} ${tidy(research.subject) || '교과'} 수업 실천 연구`;
+  return (
+    tidy(research.title) ||
+    `초등 ${research.grade || '학년 미정'}${research.grade ? '학년' : ''} ${tidy(research.subject) || '교과'} 수업 실천 연구`
+  );
 }
 
-export const row = (id: string, title: string, paragraphs: string[], table?: DataTable, missing = false): Section => ({ id, title, paragraphs, table, missing });
+export const row = (id: string, title: string, paragraphs: string[], table?: DataTable, missing = false): Section => ({
+  id,
+  title,
+  paragraphs,
+  table,
+  missing,
+});
 
 /** Fingerprint of an automatic table, or of its absence. */
-export const tableBasis = (table?: DataTable) => table ? sectionBasis({ paragraphs: [], table }) : 'none';
+export const tableBasis = (table?: DataTable) => (table ? sectionBasis({ paragraphs: [], table }) : 'none');

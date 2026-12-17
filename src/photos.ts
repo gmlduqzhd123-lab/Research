@@ -37,8 +37,8 @@ function tiffDate(tiff: Uint8Array): string | undefined {
   const little = tiff[0] === 0x49 && tiff[1] === 0x49;
   if (!little && !(tiff[0] === 0x4d && tiff[1] === 0x4d)) return undefined;
   const view = new DataView(tiff.buffer, tiff.byteOffset, tiff.byteLength);
-  const u16 = (at: number) => at + 2 <= tiff.length ? view.getUint16(at, little) : -1;
-  const u32 = (at: number) => at + 4 <= tiff.length ? view.getUint32(at, little) : -1;
+  const u16 = (at: number) => (at + 2 <= tiff.length ? view.getUint16(at, little) : -1);
+  const u32 = (at: number) => (at + 4 <= tiff.length ? view.getUint32(at, little) : -1);
   const entries = (ifd: number) => {
     const count = u16(ifd);
     const found = new Map<number, number>();
@@ -57,7 +57,8 @@ function tiffDate(tiff: Uint8Array): string | undefined {
     const match = /^(\d{4}):(\d{2}):(\d{2})/.exec(String.fromCharCode(...tiff.subarray(at, at + 10)));
     if (!match || match[1] === '0000') return undefined;
     const day = `${match[1]}-${match[2]}-${match[3]}`;
-    const month = Number(match[2]), date = Number(match[3]);
+    const month = Number(match[2]),
+      date = Number(match[3]);
     return month >= 1 && month <= 12 && date >= 1 && date <= 31 ? day : undefined;
   };
   const ifd0 = entries(u32(4));
@@ -84,10 +85,22 @@ export function assignPhotos(lessons: readonly Lesson[], incoming: readonly Phot
   for (const day of days) {
     if (next.some(lesson => lesson.date === day) || next.length >= lessonLimit) continue;
     const used = new Set(next.map(lesson => lesson.planned).filter(Boolean));
-    next.push({ id: makeId(), date: day, activity: '', observation: '', planned: planned.find(item => !used.has(item)) ?? '', status: 'done', note: '' });
+    next.push({
+      id: makeId(),
+      date: day,
+      activity: '',
+      observation: '',
+      planned: planned.find(item => !used.has(item)) ?? '',
+      status: 'done',
+      note: '',
+    });
     created += 1;
   }
-  const photos = incoming.map(photo => photo.lessonId || !validDay(photo.takenAt) ? photo : { ...photo, lessonId: next.find(lesson => lesson.date === photo.takenAt)?.id ?? '' });
+  const photos = incoming.map(photo =>
+    photo.lessonId || !validDay(photo.takenAt)
+      ? photo
+      : { ...photo, lessonId: next.find(lesson => lesson.date === photo.takenAt)?.id ?? '' },
+  );
   return { lessons: next, photos, created };
 }
 
@@ -97,7 +110,12 @@ export type Box = { x: number; y: number; w: number; h: number };
 export function growBox(box: Box, width: number, height: number, ratio = 0.25): Box {
   const x = Math.max(0, Math.floor(box.x - box.w * ratio));
   const y = Math.max(0, Math.floor(box.y - box.h * ratio));
-  return { x, y, w: Math.min(width, Math.ceil(box.x + box.w * (1 + ratio))) - x, h: Math.min(height, Math.ceil(box.y + box.h * (1 + ratio))) - y };
+  return {
+    x,
+    y,
+    w: Math.min(width, Math.ceil(box.x + box.w * (1 + ratio))) - x,
+    h: Math.min(height, Math.ceil(box.y + box.h * (1 + ratio))) - y,
+  };
 }
 
 /** Share of the smaller box that the two boxes have in common. */
@@ -118,11 +136,21 @@ export function mergeBoxes(boxes: readonly Box[]) {
 export function detectionTiles(width: number, height: number): (Box & { grid: number })[] {
   const tiles: (Box & { grid: number })[] = [];
   for (const grid of [1, 2, 3, 4]) {
-    const tw = width / grid, th = height / grid, pad = grid === 1 ? 0 : 0.25;
-    for (let i = 0; i < grid; i += 1) for (let j = 0; j < grid; j += 1) {
-      const x = Math.max(0, Math.floor((i - pad) * tw)), y = Math.max(0, Math.floor((j - pad) * th));
-      tiles.push({ x, y, w: Math.min(width, Math.ceil((i + 1 + pad) * tw)) - x, h: Math.min(height, Math.ceil((j + 1 + pad) * th)) - y, grid });
-    }
+    const tw = width / grid,
+      th = height / grid,
+      pad = grid === 1 ? 0 : 0.25;
+    for (let i = 0; i < grid; i += 1)
+      for (let j = 0; j < grid; j += 1) {
+        const x = Math.max(0, Math.floor((i - pad) * tw)),
+          y = Math.max(0, Math.floor((j - pad) * th));
+        tiles.push({
+          x,
+          y,
+          w: Math.min(width, Math.ceil((i + 1 + pad) * tw)) - x,
+          h: Math.min(height, Math.ceil((j + 1 + pad) * th)) - y,
+          grid,
+        });
+      }
   }
   return tiles;
 }
@@ -132,22 +160,27 @@ export function detectionTiles(width: number, height: number): (Box & { grid: nu
  * face cannot be recognised or restored, at least eight per side of the area.
  */
 export function pixelate(data: Uint8ClampedArray, width: number, height: number, box: Box) {
-  const x0 = Math.max(0, Math.floor(box.x)), y0 = Math.max(0, Math.floor(box.y));
-  const x1 = Math.min(width, Math.ceil(box.x + box.w)), y1 = Math.min(height, Math.ceil(box.y + box.h));
+  const x0 = Math.max(0, Math.floor(box.x)),
+    y0 = Math.max(0, Math.floor(box.y));
+  const x1 = Math.min(width, Math.ceil(box.x + box.w)),
+    y1 = Math.min(height, Math.ceil(box.y + box.h));
   const cell = Math.max(6, Math.ceil(Math.max(x1 - x0, y1 - y0) / 8));
   for (let by = y0; by < y1; by += cell) {
     for (let bx = x0; bx < x1; bx += cell) {
-      const ex = Math.min(x1, bx + cell), ey = Math.min(y1, by + cell);
+      const ex = Math.min(x1, bx + cell),
+        ey = Math.min(y1, by + cell);
       const sum = [0, 0, 0, 0];
-      for (let y = by; y < ey; y += 1) for (let x = bx; x < ex; x += 1) {
-        const at = (y * width + x) * 4;
-        for (let c = 0; c < 4; c += 1) sum[c] += data[at + c];
-      }
+      for (let y = by; y < ey; y += 1)
+        for (let x = bx; x < ex; x += 1) {
+          const at = (y * width + x) * 4;
+          for (let c = 0; c < 4; c += 1) sum[c] += data[at + c];
+        }
       const n = (ex - bx) * (ey - by);
-      for (let y = by; y < ey; y += 1) for (let x = bx; x < ex; x += 1) {
-        const at = (y * width + x) * 4;
-        for (let c = 0; c < 4; c += 1) data[at + c] = Math.round(sum[c] / n);
-      }
+      for (let y = by; y < ey; y += 1)
+        for (let x = bx; x < ex; x += 1) {
+          const at = (y * width + x) * 4;
+          for (let c = 0; c < 4; c += 1) data[at + c] = Math.round(sum[c] / n);
+        }
     }
   }
 }
@@ -159,9 +192,12 @@ export function exportablePhotos(evidence: Pick<Evidence, 'photos' | 'photoConse
     const index = evidence.lessons.findIndex(lesson => lesson.id === photo.lessonId);
     return index < 0 ? evidence.lessons.length : index;
   };
-  return (evidence.photos ?? []).filter(photo => photo.checked)
-    .map((photo, index) => ({ photo, index })).sort((a, b) => order(a.photo) - order(b.photo) || a.index - b.index)
-    .slice(0, figureLimit).map(item => item.photo);
+  return (evidence.photos ?? [])
+    .filter(photo => photo.checked)
+    .map((photo, index) => ({ photo, index }))
+    .sort((a, b) => order(a.photo) - order(b.photo) || a.index - b.index)
+    .slice(0, figureLimit)
+    .map(item => item.photo);
 }
 
 const formatDay = (day: string) => day.replace(/^(\d{4})-(\d{2})-(\d{2})$/, (_, y, m, d) => `${y}. ${Number(m)}. ${Number(d)}.`);

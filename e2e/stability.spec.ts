@@ -18,7 +18,9 @@ test.describe('화면 파일을 불러오지 못할 때', () => {
     // The rest of the app still works.
     await expect(page.locator('nav.steps')).toBeVisible();
     const file = JSON.parse((await download(page, () => panel.locator('#error-backup').click())).toString('utf8'));
-    expect(file.projects.some((item: { profileId: string; draft: unknown }) => item.profileId === 'field-national-70-2026' && item.draft)).toBe(true);
+    expect(
+      file.projects.some((item: { profileId: string; draft: unknown }) => item.profileId === 'field-national-70-2026' && item.draft),
+    ).toBe(true);
     await expect(panel).toContainText('저장된 프로젝트 1개를 백업 파일로 내려받았습니다');
     // Another step opens normally.
     await goToStep(page, /초안 편집/);

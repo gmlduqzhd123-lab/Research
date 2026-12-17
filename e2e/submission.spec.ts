@@ -21,7 +21,11 @@ test('연구 일정에 마감일과 할 일을 보여 주고, 최종 점검 표�
   await page.locator('#metric-0-label').fill('가상 설명 점수');
   await page.locator('#metric-0-before').fill('2.1');
   await page.locator('#metric-0-beforeDate').fill('2026-11-02');
-  await expect(schedule.locator('#schedule-list li')).toHaveText([/11\. 2\.측정사전 측정 · 가상 설명 점수/, /11\. 10\.수업1차시 출발점 확인 · 가상 근거 비교 활동/, /11\. 30\.마감제출 마감\(직접 입력\)/]);
+  await expect(schedule.locator('#schedule-list li')).toHaveText([
+    /11\. 2\.측정사전 측정 · 가상 설명 점수/,
+    /11\. 10\.수업1차시 출발점 확인 · 가상 근거 비교 활동/,
+    /11\. 30\.마감제출 마감\(직접 입력\)/,
+  ]);
   await expect(schedule).toContainText('계획 차시 4개 중 1개 기록');
   await expect(schedule.locator('#schedule-next')).toContainText('‘가상 설명 점수’ 사후 측정 결과 입력하기');
 

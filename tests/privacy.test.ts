@@ -16,10 +16,13 @@ test('finds contact details, school names and resident number patterns', () => {
 
 test('flags region and name-like phrases only as cautions', () => {
   const found = scanText('전남 지역의 김하늘 학생이 발표했다.');
-  assert.deepEqual(found.map(item => [item.type, item.level, item.match]), [
-    ['지역명', 'caution', '전남'],
-    ['이름으로 보이는 표현', 'caution', '김하늘 학생'],
-  ]);
+  assert.deepEqual(
+    found.map(item => [item.type, item.level, item.match]),
+    [
+      ['지역명', 'caution', '전남'],
+      ['이름으로 보이는 표현', 'caution', '김하늘 학생'],
+    ],
+  );
   assert.deepEqual(types('모든 학생이 참여했고 일부 학생은 결석했다. 5학년 학생 24명, 1차시와 2차시'), []);
   assert.deepEqual(types('초등학교 5학년 대상'), []);
   assert.deepEqual(types('경기 규칙을 지키고 세종대왕 업적을 조사'), []);
@@ -38,10 +41,13 @@ test('points each finding at the place to fix it', () => {
   draft.report[2] = { ...draft.report[2], paragraphs: ['가람초등학교 학생들이 참여했다.'] };
   const evidence = { ...blankEvidence, lessons: [{ ...blankLesson, activity: '연락 010-1111-2222' }] };
   const found = scanProject(exampleResearch, evidence, draft, { plan: '연구계획서', report: '연구보고서' });
-  assert.deepEqual(found.map(item => [item.match, item.where, item.target.step]), [
-    ['010-1111-2222', '실행 기록 1', 'evidence'],
-    ['가람초등학교', '연구보고서 · 3. 실제 수업 운영', 'draft'],
-  ]);
+  assert.deepEqual(
+    found.map(item => [item.match, item.where, item.target.step]),
+    [
+      ['010-1111-2222', '실행 기록 1', 'evidence'],
+      ['가람초등학교', '연구보고서 · 3. 실제 수업 운영', 'draft'],
+    ],
+  );
 });
 
 test('every subject offered in the form has its own lesson strategy', () => {

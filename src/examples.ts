@@ -13,15 +13,41 @@ export const exampleResearch: Research = {
   period: '4차시 운영 예정',
 };
 
-export const materialsExample: Research = { ...exampleResearch, subject: '수학', title: '분수 크기를 비교하는 조립형 활동판', baseline: '가상 학급 학생들은 분수를 기호로 비교할 수 있지만 그림으로 그 이유를 설명하기 어렵다.', unit: '분수의 크기 비교', goal: '두 분수의 크기를 조립형 활동판으로 나타내고 비교의 근거를 설명한다.' };
+export const materialsExample: Research = {
+  ...exampleResearch,
+  subject: '수학',
+  title: '분수 크기를 비교하는 조립형 활동판',
+  baseline: '가상 학급 학생들은 분수를 기호로 비교할 수 있지만 그림으로 그 이유를 설명하기 어렵다.',
+  unit: '분수의 크기 비교',
+  goal: '두 분수의 크기를 조립형 활동판으로 나타내고 비교의 근거를 설명한다.',
+};
 
-export const fieldExample: Research = { ...exampleResearch, subject: '국어', title: '근거에 응답하는 독서 대화로 읽기 참여 높이기', baseline: '가상 학급에서 읽기 토론에 참여하는 학생이 일부에 집중되고 근거를 제시하는 발언이 적다.', unit: '읽기 토의', goal: '학생마다 글 속 근거를 들어 말하고 친구 설명에 질문으로 응답한다.' };
+export const fieldExample: Research = {
+  ...exampleResearch,
+  subject: '국어',
+  title: '근거에 응답하는 독서 대화로 읽기 참여 높이기',
+  baseline: '가상 학급에서 읽기 토론에 참여하는 학생이 일부에 집중되고 근거를 제시하는 발언이 적다.',
+  unit: '읽기 토의',
+  goal: '학생마다 글 속 근거를 들어 말하고 친구 설명에 질문으로 응답한다.',
+};
 
 export const contestExamples: Partial<Record<ProfileId, Research>> = {
-  'digital-national-20-2026': { ...exampleResearch, title: '디지털 공동기록으로 과학 설명 고치기', unit: '실험 결과와 디지털 협업 기록', goal: '공동기록에서 증거를 찾아 자신의 설명을 수정하고 수정 이유를 밝힌다.' },
+  'digital-national-20-2026': {
+    ...exampleResearch,
+    title: '디지털 공동기록으로 과학 설명 고치기',
+    unit: '실험 결과와 디지털 협업 기록',
+    goal: '공동기록에서 증거를 찾아 자신의 설명을 수정하고 수정 이유를 밝힌다.',
+  },
   'materials-national-57-2026': materialsExample,
   'materials-national-58-2027': materialsExample,
-  'character-national-2026': { ...exampleResearch, subject: '도덕', title: '존중을 실천하는 학급 대화', baseline: '가상 학급 모둠 대화에서 친구의 의견을 끝까지 듣지 않고 자신의 의견을 반복하는 모습이 관찰되었다.', unit: '존중과 협력', goal: '친구의 말을 요약하고 서로의 제안을 존중하는 표현으로 답한다.' },
+  'character-national-2026': {
+    ...exampleResearch,
+    subject: '도덕',
+    title: '존중을 실천하는 학급 대화',
+    baseline: '가상 학급 모둠 대화에서 친구의 의견을 끝까지 듣지 않고 자신의 의견을 반복하는 모습이 관찰되었다.',
+    unit: '존중과 협력',
+    goal: '친구의 말을 요약하고 서로의 제안을 존중하는 표현으로 답한다.',
+  },
   'field-national-70-2026': fieldExample,
   'field-national-71-2027': fieldExample,
 };

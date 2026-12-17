@@ -24,16 +24,35 @@ export function summarizeMetric(metric: Metric, classSize = '') {
   const overClass = limit !== null && [metric.beforeN, metric.afterN].some(value => sampleSize(value) && Number(value) > limit);
   // A count of students (unit 명) is also shown as a share of the valid count.
   const counted = tidy(metric.unit) === '명';
-  const countsFit = !counted || !sizesReady || [[metric.before, metric.beforeN], [metric.after, metric.afterN]].every(([value, n]) => /^\d+$/.test(value) && Number(value) <= Number(n));
-  const comparable = hasLabel && validValues && countsFit && sizesReady && !overClass && Number(metric.beforeN) === Number(metric.afterN) && metric.sameGroup;
+  const countsFit =
+    !counted ||
+    !sizesReady ||
+    [
+      [metric.before, metric.beforeN],
+      [metric.after, metric.afterN],
+    ].every(([value, n]) => /^\d+$/.test(value) && Number(value) <= Number(n));
+  const comparable =
+    hasLabel &&
+    validValues &&
+    countsFit &&
+    sizesReady &&
+    !overClass &&
+    Number(metric.beforeN) === Number(metric.afterN) &&
+    metric.sameGroup;
   const difference = comparable ? Number((Number(metric.after) - Number(metric.before)).toFixed(4)) : null;
-  const share = (value: string, n: string) => counted && validValues && countsFit && sampleSize(n) ? Number((Number(value) / Number(n) * 100).toFixed(1)) : null;
+  const share = (value: string, n: string) =>
+    counted && validValues && countsFit && sampleSize(n) ? Number(((Number(value) / Number(n)) * 100).toFixed(1)) : null;
   const shares = { before: share(metric.before, metric.beforeN), after: share(metric.after, metric.afterN) };
   return { validValues, sizesReady, hasLabel, overClass, countsFit, comparable, difference, shares };
 }
 
 /** A bar chart of the report: the comparable metrics that share one unit, before and after. */
-export type ChartSpec = { id: string; unit: string; title: string; bars: { label: string; before: number; after: number; sd?: [number, number] }[] };
+export type ChartSpec = {
+  id: string;
+  unit: string;
+  title: string;
+  bars: { label: string; before: number; after: number; sd?: [number, number] }[];
+};
 
 /** Printed size of a chart in millimetres, and the body lines it takes with its caption. */
 export const chartSize = { width: 120, height: 70 } as const;
@@ -59,9 +78,19 @@ export function reportCharts(evidence: Evidence, classSize = ''): ChartSpec[] {
   return [...groups].slice(0, chartGroups).map(([unit, metrics], index) => {
     const bars = metrics.slice(0, chartBars).map(metric => {
       const stats = metricStats(metric);
-      return { label: tidy(metric.label), before: Number(metric.before), after: Number(metric.after), ...(stats ? { sd: [stats.beforeSd, stats.afterSd] as [number, number] } : {}) };
+      return {
+        label: tidy(metric.label),
+        before: Number(metric.before),
+        after: Number(metric.after),
+        ...(stats ? { sd: [stats.beforeSd, stats.afterSd] as [number, number] } : {}),
+      };
     });
-    return { id: `chart-${index + 1}`, unit, bars, title: `${bars.length === 1 ? bars[0].label : bars.map(bar => bar.label).join(', ')} 사전·사후 비교(${unit})` };
+    return {
+      id: `chart-${index + 1}`,
+      unit,
+      bars,
+      title: `${bars.length === 1 ? bars[0].label : bars.map(bar => bar.label).join(', ')} 사전·사후 비교(${unit})`,
+    };
   });
 }
 
@@ -75,15 +104,19 @@ export const meanText = (value: number) => String(Number(value.toFixed(2)));
 export function metricStats(metric: Metric): PairedStats | null {
   const stats = metric.stats;
   if (!stats || !metric.sameGroup) return null;
-  const same = tidy(metric.before) === meanText(stats.beforeMean) && tidy(metric.after) === meanText(stats.afterMean)
-    && tidy(metric.beforeN) === String(stats.n) && tidy(metric.afterN) === String(stats.n);
+  const same =
+    tidy(metric.before) === meanText(stats.beforeMean) &&
+    tidy(metric.after) === meanText(stats.afterMean) &&
+    tidy(metric.beforeN) === String(stats.n) &&
+    tidy(metric.afterN) === String(stats.n);
   return same ? stats : null;
 }
 
 /** The test as one sentence of a report, careful about small groups and non-significant changes. */
 export function statsSentence(label: string, stats: PairedStats) {
   const groups = `사전(M = ${fixed(stats.beforeMean)}, SD = ${fixed(stats.beforeSd)})과 사후(M = ${fixed(stats.afterMean)}, SD = ${fixed(stats.afterSd)})`;
-  if (stats.t === null || stats.p === null || stats.d === null) return `${label}의 ${groups}는 모든 학생이 같은 폭으로 달라져 대응표본 t검정을 하지 않았다.`;
+  if (stats.t === null || stats.p === null || stats.d === null)
+    return `${label}의 ${groups}는 모든 학생이 같은 폭으로 달라져 대응표본 t검정을 하지 않았다.`;
   const test = `t(${stats.df}) = ${fixed(stats.t)}, ${pText(stats.p)}`;
   const effect = `효과 크기 d = ${fixed(stats.d)}`;
   const small = stats.n < smallSample ? ` 다만 유효 인원이 ${stats.n}명으로 적어 결과를 일반화하기 어렵다.` : '';

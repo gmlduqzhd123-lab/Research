@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addReview, makeReviewReply, makeReviewRequest, openComments, parseReviewFile, sectionComments, setCommentResolved } from '../src/review';
+import {
+  addReview,
+  makeReviewReply,
+  makeReviewRequest,
+  openComments,
+  parseReviewFile,
+  sectionComments,
+  setCommentResolved,
+} from '../src/review';
 import { blankEvidence, exampleResearch, localDraftProvider, newProject } from '../src/research';
 import { parseBackup } from '../src/storage';
 import type { ProfileId } from '../src/competition';
@@ -17,10 +25,15 @@ test('a review request holds only the document text and a reply comes back as se
   assert.equal(read?.type, 'request');
   assert.equal(parseReviewFile(JSON.stringify(project)), null, 'a backup is not a review file');
 
-  const reply = makeReviewReply(request, ' 동료 교사 ', [
-    { kind: 'report', sectionId: 'results', text: '사후 검사 문항을 부록에 넣어 주세요.' },
-    { kind: 'plan', sectionId: 'need', text: '   ' },
-  ], '2026-12-13T00:00:00Z');
+  const reply = makeReviewReply(
+    request,
+    ' 동료 교사 ',
+    [
+      { kind: 'report', sectionId: 'results', text: '사후 검사 문항을 부록에 넣어 주세요.' },
+      { kind: 'plan', sectionId: 'need', text: '   ' },
+    ],
+    '2026-12-13T00:00:00Z',
+  );
   assert.equal(reply.reviewer, '동료 교사');
   assert.equal(reply.comments.length, 1, 'empty comments are left out');
   const parsed = parseReviewFile(JSON.stringify(reply));

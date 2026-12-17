@@ -30,15 +30,25 @@ export function scanProject(inputs: Research, evidence: Evidence, draft: Draft |
     }
   };
   for (const key of scannedInputs) add(inputs[key] ?? '', `연구 정보 · ${researchFieldLabels[key]}`, { step: 'setup' });
-  evidence.lessons.forEach((lesson, index) => add([lesson.activity, lesson.observation, lesson.note].join('\n'), `실행 기록 ${index + 1}`, { step: 'evidence' }));
-  evidence.metrics.forEach((metric, index) => add([metric.label, metric.missing].join('\n'), `사전·사후 집계 ${index + 1}`, { step: 'evidence' }));
-  (evidence.references ?? []).forEach((reference, index) => add([reference.title, reference.source, reference.note].join('\n'), `참고문헌 ${index + 1}`, { step: 'evidence' }));
+  evidence.lessons.forEach((lesson, index) =>
+    add([lesson.activity, lesson.observation, lesson.note].join('\n'), `실행 기록 ${index + 1}`, { step: 'evidence' }),
+  );
+  evidence.metrics.forEach((metric, index) =>
+    add([metric.label, metric.missing].join('\n'), `사전·사후 집계 ${index + 1}`, { step: 'evidence' }),
+  );
+  (evidence.references ?? []).forEach((reference, index) =>
+    add([reference.title, reference.source, reference.note].join('\n'), `참고문헌 ${index + 1}`, { step: 'evidence' }),
+  );
   (evidence.photos ?? []).forEach((photo, index) => add(photo.caption, `수업 사진 ${index + 1} 설명`, { step: 'evidence' }));
   if (draft) {
     for (const kind of ['plan', 'report'] as const) {
       draft[kind].forEach((section, index) => {
         const tableText = section.table ? [section.table.title, ...section.table.rows.flat()].join('\n') : '';
-        add([section.title, ...section.paragraphs, tableText].join('\n'), `${labels[kind]} · ${index + 1}. ${section.title}`, { step: 'draft', kind, sectionId: section.id });
+        add([section.title, ...section.paragraphs, tableText].join('\n'), `${labels[kind]} · ${index + 1}. ${section.title}`, {
+          step: 'draft',
+          kind,
+          sectionId: section.id,
+        });
       });
     }
   }

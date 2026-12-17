@@ -37,7 +37,9 @@ async function store<T>(mode: IDBTransactionMode, run: (folders: IDBObjectStore)
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
 }
 
 /** The folder last written for this project, kept so the next round goes to the same place. */
@@ -47,8 +49,8 @@ const rememberFolder = (key: string, handle: FolderHandle) => store('readwrite',
 /** Asks again for access when the browser forgot it; needs a click, which every caller comes from. */
 async function allowed(handle: FolderHandle) {
   if (!handle.queryPermission || !handle.requestPermission) return true;
-  if (await handle.queryPermission({ mode: 'readwrite' }) === 'granted') return true;
-  return await handle.requestPermission({ mode: 'readwrite' }) === 'granted';
+  if ((await handle.queryPermission({ mode: 'readwrite' })) === 'granted') return true;
+  return (await handle.requestPermission({ mode: 'readwrite' })) === 'granted';
 }
 
 /** The teacher picks where the work folder goes; the app makes the folder inside it. */
@@ -57,7 +59,7 @@ export async function pickFolder(name: string): Promise<FolderHandle | null> {
   if (!show) return null;
   try {
     const parent = await show({ id: 'research-studio-ai', mode: 'readwrite', startIn: 'documents' });
-    return await parent.getDirectoryHandle(name, { create: true }) as FolderHandle;
+    return (await parent.getDirectoryHandle(name, { create: true })) as FolderHandle;
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return null;
     throw error;
@@ -81,10 +83,13 @@ async function writeFile(folder: FileSystemDirectoryHandle, path: string, data: 
  * Returns whether an earlier answer was set aside.
  */
 export async function writeFolder(handle: FolderHandle, key: string, files: readonly AiFile[]) {
-  if (!await allowed(handle)) throw new Error('폴더에 쓸 권한을 받지 못했습니다. 다시 눌러 권한을 허용해 주세요.');
+  if (!(await allowed(handle))) throw new Error('폴더에 쓸 권한을 받지 못했습니다. 다시 눌러 권한을 허용해 주세요.');
   await handle.removeEntry('photos', { recursive: true }).catch(() => undefined);
   let setAside = false;
-  const earlier = await handle.getFileHandle(aiFiles.suggestions).then(file => file.getFile(), () => null);
+  const earlier = await handle.getFileHandle(aiFiles.suggestions).then(
+    file => file.getFile(),
+    () => null,
+  );
   if (earlier) {
     await writeFile(handle, previousSuggestions, await earlier.text());
     await handle.removeEntry(aiFiles.suggestions);
@@ -97,7 +102,7 @@ export async function writeFolder(handle: FolderHandle, key: string, files: read
 
 /** Claude's answer in the folder, or null when it has not written one yet. */
 export async function readFolderSuggestions(handle: FolderHandle): Promise<string | null> {
-  if (!await allowed(handle)) throw new Error('폴더를 읽을 권한을 받지 못했습니다. 다시 눌러 권한을 허용해 주세요.');
+  if (!(await allowed(handle))) throw new Error('폴더를 읽을 권한을 받지 못했습니다. 다시 눌러 권한을 허용해 주세요.');
   try {
     const file = await (await handle.getFileHandle(aiFiles.suggestions)).getFile();
     if (file.size > 2_000_000) throw new Error('AI 제안 파일이 너무 큽니다(2MB 초과).');

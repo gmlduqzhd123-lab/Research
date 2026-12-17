@@ -15,7 +15,8 @@ export function planWording(draft: Draft) {
     for (const paragraph of section.paragraphs) {
       const text = period ? paragraph.split(period).join(' ') : paragraph;
       for (const match of text.match(planPhrases) ?? []) {
-        if (!found.some(item => item.sectionId === section.id && item.match === match)) found.push({ sectionId: section.id, title: section.title, match });
+        if (!found.some(item => item.sectionId === section.id && item.match === match))
+          found.push({ sectionId: section.id, title: section.title, match });
       }
     }
   }
@@ -36,10 +37,14 @@ export function commonReviewStatuses(draft: Draft) {
 
 /** Plan and report sections that each review criterion points to. */
 export const criterionSections: Record<string, readonly [string, string]> = {
-  practice: ['schedule', 'practice'], method: ['measure', 'results'],
-  originality: ['question', 'overview'], sources: ['design', 'appendix'],
-  transfer: ['expected', 'conclusion'], purpose: ['question', 'overview'],
-  production: ['design', 'method'], content: ['design', 'method'],
+  practice: ['schedule', 'practice'],
+  method: ['measure', 'results'],
+  originality: ['question', 'overview'],
+  sources: ['design', 'appendix'],
+  transfer: ['expected', 'conclusion'],
+  purpose: ['question', 'overview'],
+  production: ['design', 'method'],
+  content: ['design', 'method'],
   theme: ['question', 'overview'],
 };
 
@@ -56,15 +61,42 @@ export function criteriaForSection<T extends CriterionLike>(criteria: readonly T
 
 export const reviewDone = (status: string) => status === '기록 입력됨' || status === '비교 조건 입력됨';
 
-export type ReviewExtras = { identityFindings?: number; planPhrases?: number; summaryIssue?: boolean; dateIssues?: number; recheck?: number; aiPending?: boolean; legacy?: number;
+export type ReviewExtras = {
+  identityFindings?: number;
+  planPhrases?: number;
+  summaryIssue?: boolean;
+  dateIssues?: number;
+  recheck?: number;
+  aiPending?: boolean;
+  legacy?: number;
   /** Sections holding AI text the teacher has not checked. */
-  aiText?: number };
+  aiText?: number;
+};
 
 export function reviewSummary(criteria: readonly CriterionLike[], draft: Draft, extras: ReviewExtras = {}) {
-  const { identityFindings = 0, planPhrases: planPhrasesFound = 0, summaryIssue = false, dateIssues = 0, recheck = 0, aiPending = false, legacy = 0, aiText = 0 } = extras;
+  const {
+    identityFindings = 0,
+    planPhrases: planPhrasesFound = 0,
+    summaryIssue = false,
+    dateIssues = 0,
+    recheck = 0,
+    aiPending = false,
+    legacy = 0,
+    aiText = 0,
+  } = extras;
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   // The identity check stays manual unless the automatic scan found something to fix.
-  const list = [...criteria.map(item => statuses[item.id] ?? '직접 확인'), identityFindings ? '보완 필요' : '직접 확인', ...(planPhrasesFound ? ['보완 필요'] : []), ...(summaryIssue ? ['보완 필요'] : []), ...(dateIssues ? ['보완 필요'] : []), ...(recheck ? ['보완 필요'] : []), ...(legacy ? ['보완 필요'] : []), ...(aiText ? ['보완 필요'] : []), ...(aiPending ? ['직접 확인'] : [])];
+  const list = [
+    ...criteria.map(item => statuses[item.id] ?? '직접 확인'),
+    identityFindings ? '보완 필요' : '직접 확인',
+    ...(planPhrasesFound ? ['보완 필요'] : []),
+    ...(summaryIssue ? ['보완 필요'] : []),
+    ...(dateIssues ? ['보완 필요'] : []),
+    ...(recheck ? ['보완 필요'] : []),
+    ...(legacy ? ['보완 필요'] : []),
+    ...(aiText ? ['보완 필요'] : []),
+    ...(aiPending ? ['직접 확인'] : []),
+  ];
   return {
     attention: list.filter(status => status === '보완 필요').length,
     manual: list.filter(status => status === '직접 확인').length,

@@ -34,15 +34,24 @@ export function readScorePairs(text: string) {
   const errors: string[] = [];
   let excluded = 0;
   // Line numbers count blank lines too, as the teacher sees them in the box.
-  const lines = text.split(/\r?\n/).map((line, index) => ({ line: line.trim(), index })).filter(item => item.line);
+  const lines = text
+    .split(/\r?\n/)
+    .map((line, index) => ({ line: line.trim(), index }))
+    .filter(item => item.line);
   lines.forEach(({ line, index }, order) => {
     const cells = line.split(/\t|,|\s+/).map(cell => cell.trim());
     const numbers = cells.filter(Boolean);
     const isNumber = (cell: string) => /^-?\d+(\.\d+)?$/.test(cell);
     if (order === 0 && numbers.some(cell => !isNumber(cell))) return; // A header row from a spreadsheet.
-    if (numbers.length === 2 && numbers.every(isNumber)) { pairs.push([Number(numbers[0]), Number(numbers[1])]); return; }
+    if (numbers.length === 2 && numbers.every(isNumber)) {
+      pairs.push([Number(numbers[0]), Number(numbers[1])]);
+      return;
+    }
     // A tab-separated row with one empty cell is a student who missed one of the tests.
-    if (numbers.length === 1 && isNumber(numbers[0])) { excluded += 1; return; }
+    if (numbers.length === 1 && isNumber(numbers[0])) {
+      excluded += 1;
+      return;
+    }
     errors.push(`${index + 1}번째 줄 ‘${line.slice(0, 20)}’`);
   });
   return { pairs, excluded, errors };
@@ -57,8 +66,10 @@ const sd = (values: readonly number[]) => {
 /** ln Γ(x), Lanczos approximation (good to about 15 digits for x > 0). */
 function logGamma(x: number): number {
   const g = 7;
-  const c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
-    12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  const c = [
+    0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905,
+    -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7,
+  ];
   if (x < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * x)) - logGamma(1 - x);
   x -= 1;
   let a = c[0];
@@ -71,19 +82,24 @@ function logGamma(x: number): number {
 function betaFraction(a: number, b: number, x: number) {
   const tiny = 1e-300;
   let c = 1;
-  let d = 1 - (a + b) * x / (a + 1);
+  let d = 1 - ((a + b) * x) / (a + 1);
   if (Math.abs(d) < tiny) d = tiny;
   d = 1 / d;
   let h = d;
   for (let m = 1; m <= 300; m++) {
     const m2 = 2 * m;
-    let aa = m * (b - m) * x / ((a + m2 - 1) * (a + m2));
-    d = 1 + aa * d; if (Math.abs(d) < tiny) d = tiny;
-    c = 1 + aa / c; if (Math.abs(c) < tiny) c = tiny;
-    d = 1 / d; h *= d * c;
-    aa = -(a + m) * (a + b + m) * x / ((a + m2) * (a + m2 + 1));
-    d = 1 + aa * d; if (Math.abs(d) < tiny) d = tiny;
-    c = 1 + aa / c; if (Math.abs(c) < tiny) c = tiny;
+    let aa = (m * (b - m) * x) / ((a + m2 - 1) * (a + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < tiny) d = tiny;
+    c = 1 + aa / c;
+    if (Math.abs(c) < tiny) c = tiny;
+    d = 1 / d;
+    h *= d * c;
+    aa = (-(a + m) * (a + b + m) * x) / ((a + m2) * (a + m2 + 1));
+    d = 1 + aa * d;
+    if (Math.abs(d) < tiny) d = tiny;
+    c = 1 + aa / c;
+    if (Math.abs(c) < tiny) c = tiny;
     d = 1 / d;
     const delta = d * c;
     h *= delta;
@@ -97,7 +113,7 @@ export function incompleteBeta(x: number, a: number, b: number) {
   if (x <= 0) return 0;
   if (x >= 1) return 1;
   const front = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
-  return x < (a + 1) / (a + b + 2) ? front * betaFraction(a, b, x) / a : 1 - front * betaFraction(b, a, 1 - x) / b;
+  return x < (a + 1) / (a + b + 2) ? (front * betaFraction(a, b, x)) / a : 1 - (front * betaFraction(b, a, 1 - x)) / b;
 }
 
 /** Two-sided p value of Student's t with `df` degrees of freedom. */
@@ -116,11 +132,16 @@ export function pairedTest(pairs: readonly (readonly [number, number])[], exclud
   const df = pairs.length - 1;
   const t = diffSd > 0 ? diffMean / (diffSd / Math.sqrt(pairs.length)) : null;
   return {
-    n: pairs.length, excluded,
-    beforeMean: round(mean(before)), beforeSd: round(sd(before)),
-    afterMean: round(mean(after)), afterSd: round(sd(after)),
-    diffMean: round(diffMean), diffSd: round(diffSd),
-    t: t === null ? null : round(t), df,
+    n: pairs.length,
+    excluded,
+    beforeMean: round(mean(before)),
+    beforeSd: round(sd(before)),
+    afterMean: round(mean(after)),
+    afterSd: round(sd(after)),
+    diffMean: round(diffMean),
+    diffSd: round(diffSd),
+    t: t === null ? null : round(t),
+    df,
     p: t === null ? null : round(tTwoSided(t, df), 6),
     d: diffSd > 0 ? round(diffMean / diffSd) : null,
   };

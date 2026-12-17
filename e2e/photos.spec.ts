@@ -21,26 +21,33 @@ async function cameraPhoto(page: Page, day: string, hue: number) {
 }
 
 /** The stored image bytes of every photo, by photo id. */
-const storedImages = (page: Page) => page.evaluate(() => new Promise<Record<string, number[]>>((resolve, reject) => {
-  const open = indexedDB.open('research-studio-photos');
-  open.onerror = () => reject(open.error);
-  open.onsuccess = () => {
-    const store = open.result.transaction('photos', 'readonly').objectStore('photos');
-    const keys = store.getAllKeys();
-    const values = store.getAll();
-    values.onsuccess = async () => {
-      const out: Record<string, number[]> = {};
-      for (const [i, value] of values.result.entries()) out[String(keys.result[i])] = [...new Uint8Array(await (value.blob as Blob).arrayBuffer())];
-      open.result.close();
-      resolve(out);
-    };
-  };
-}));
+const storedImages = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<Record<string, number[]>>((resolve, reject) => {
+        const open = indexedDB.open('research-studio-photos');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const store = open.result.transaction('photos', 'readonly').objectStore('photos');
+          const keys = store.getAllKeys();
+          const values = store.getAll();
+          values.onsuccess = async () => {
+            const out: Record<string, number[]> = {};
+            for (const [i, value] of values.result.entries())
+              out[String(keys.result[i])] = [...new Uint8Array(await (value.blob as Blob).arrayBuffer())];
+            open.result.close();
+            resolve(out);
+          };
+        };
+      }),
+  );
 
 test('수업 사진을 날짜로 기록에 묶고, 가린 뒤 확인한 사진만 보고서에 넣는다', async ({ page, browser }) => {
   // Everything happens in this browser: no request leaves the app's own address.
   const outside: string[] = [];
-  page.on('request', request => { if (!/^(http|blob:http):\/\/127\.0\.0\.1:4173\/|^data:/.test(request.url())) outside.push(request.url()); });
+  page.on('request', request => {
+    if (!/^(http|blob:http):\/\/127\.0\.0\.1:4173\/|^data:/.test(request.url())) outside.push(request.url());
+  });
   await startContest(page, '전국현장교육연구대회');
   await makeExampleDraft(page);
   await goToStep(page, /실행·근거/);
@@ -68,7 +75,10 @@ test('수업 사진을 날짜로 기록에 묶고, 가린 뒤 확인한 사진�
     expect(text).not.toContain('Exif');
     expect(text).not.toContain(gpsMarker);
   }
-  const size = await page.locator('.photo-card img').first().evaluate(image => [(image as HTMLImageElement).naturalWidth, (image as HTMLImageElement).naturalHeight]);
+  const size = await page
+    .locator('.photo-card img')
+    .first()
+    .evaluate(image => [(image as HTMLImageElement).naturalWidth, (image as HTMLImageElement).naturalHeight]);
   expect(size).toEqual([1280, 960]);
 
   // Cover an area by dragging on the photo, then by the keyboard.
@@ -95,7 +105,9 @@ test('수업 사진을 날짜로 기록에 묶고, 가린 뒤 확인한 사진�
   await expect(editor).toBeHidden();
   await expect(page.locator('.photo-card').first()).toContainText('가린 곳 2');
   await expect(page.locator('#photo-0-mask')).toBeFocused();
-  await expect(page.locator('#photo-message')).toHaveText('사진 1의 2곳을 가려 저장했습니다. 남은 얼굴·이름표가 없는지 보고 ‘확인’에 표시해 주세요.');
+  await expect(page.locator('#photo-message')).toHaveText(
+    '사진 1의 2곳을 가려 저장했습니다. 남은 얼굴·이름표가 없는지 보고 ‘확인’에 표시해 주세요.',
+  );
 
   // Without consent and checks nothing goes into the report.
   await page.locator('#photo-0-caption').fill('모둠별로 증거 카드를 고르는 장면');
@@ -117,8 +129,14 @@ test('수업 사진을 날짜로 기록에 묶고, 가린 뒤 확인한 사진�
   await expect(page.getByText('수업 사진 2장을 넣었습니다', { exact: false })).toBeVisible();
   const report = await readHwpx(page, hwpx);
   const zip = await JSZip.loadAsync(hwpx);
-  expect(Object.keys(zip.files).filter(name => name.startsWith('BinData/')).sort()).toEqual(['BinData/BIN0001.jpg', 'BinData/BIN0002.jpg']);
-  expect(await zip.file('Contents/content.hpf')!.async('string')).toMatch(/id="BIN0002" href="BinData\/BIN0002\.jpg" media-type="image\/jpeg" isEmbeded="1"/);
+  expect(
+    Object.keys(zip.files)
+      .filter(name => name.startsWith('BinData/'))
+      .sort(),
+  ).toEqual(['BinData/BIN0001.jpg', 'BinData/BIN0002.jpg']);
+  expect(await zip.file('Contents/content.hpf')!.async('string')).toMatch(
+    /id="BIN0002" href="BinData\/BIN0002\.jpg" media-type="image\/jpeg" isEmbeded="1"/,
+  );
   expect(report.section.match(/<hp:pic /g)).toHaveLength(2);
   expect(report.section).toContain('binaryItemIDRef="BIN0001"');
   expect(report.body).toContain('[그림 1] 1차시 출발점 확인(2026. 11. 18.) · 모둠별로 증거 카드를 고르는 장면');
@@ -148,7 +166,9 @@ test('수업 사진을 날짜로 기록에 묶고, 가린 뒤 확인한 사진�
   const other = await browser.newPage({ storageState: unlockedState('http://127.0.0.1:4173') });
   await startContest(other, '전국현장교육연구대회');
   await other.getByRole('button', { name: /^프로젝트/ }).click();
-  await other.locator('input[type="file"][accept="application/json,.json"]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: backup });
+  await other
+    .locator('input[type="file"][accept="application/json,.json"]')
+    .setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: backup });
   await expect(other.getByText('수업 사진 3장도 함께 불러왔습니다')).toBeVisible();
   await goToStep(other, /실행·근거/);
   await expect(other.locator('.photo-card img')).toHaveCount(3);
@@ -175,16 +195,24 @@ test('얼굴 자동 찾기는 이 기기에서 프로그램을 불러와 실행�
   await startContest(page, '전국현장교육연구대회');
   await makeExampleDraft(page);
   await goToStep(page, /실행·근거/);
-  await page.locator('input[aria-label="수업 사진 파일"]').setInputFiles({ name: 'room.jpg', mimeType: 'image/jpeg', buffer: await cameraPhoto(page, '2026-11-18', 90) });
+  await page
+    .locator('input[aria-label="수업 사진 파일"]')
+    .setInputFiles({ name: 'room.jpg', mimeType: 'image/jpeg', buffer: await cameraPhoto(page, '2026-11-18', 90) });
   await page.locator('#photo-0-mask').click();
   expect(loaded).toEqual([]);
   await page.locator('#find-faces').click();
   // The drawn picture has no people, so nothing is found and the teacher is asked to look.
   await expect(page.locator('#photo-editor-status')).toHaveText(/자동으로 찾은 얼굴이 없습니다|얼굴로 보이는 곳/, { timeout: 60_000 });
-  expect(loaded.sort()).toEqual(['/vendor/face-detector/blaze_face_full_range.tflite', '/vendor/mediapipe/vision_wasm_internal.js', '/vendor/mediapipe/vision_wasm_internal.wasm']);
+  expect(loaded.sort()).toEqual([
+    '/vendor/face-detector/blaze_face_full_range.tflite',
+    '/vendor/mediapipe/vision_wasm_internal.js',
+    '/vendor/mediapipe/vision_wasm_internal.wasm',
+  ]);
   // MediaPipe tries to send its usage counts after a minute; the page's connect policy stops it.
   await page.clock.runFor(61_000);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { blockedRequests: string[] }).blockedRequests.join(' '))).toContain('odml.pa.googleapis.com');
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { blockedRequests: string[] }).blockedRequests.join(' ')))
+    .toContain('odml.pa.googleapis.com');
   expect(outside).toEqual([]);
   // The service worker precaches the app, not the 15 MB detector.
   const worker = await (await request.get('sw.js')).text();
@@ -204,7 +232,9 @@ test('작성한 계획서를 불러와 고른 항목만 넣고 계획 표현은 
   await other.locator('#open-plan-import').click();
   const dialog = other.locator('dialog.plan-import');
   await expect(dialog).toBeVisible();
-  await other.locator('input[aria-label="계획서 파일"]').setInputFiles({ name: '계획서.hwpx', mimeType: 'application/octet-stream', buffer: exported });
+  await other
+    .locator('input[aria-label="계획서 파일"]')
+    .setInputFiles({ name: '계획서.hwpx', mimeType: 'application/octet-stream', buffer: exported });
   await expect(other.locator('#plan-import-status')).toContainText('항목을 찾았습니다');
   await expect(dialog.locator('.plan-finding').filter({ hasText: '교과·영역' })).toContainText('국어');
   await other.locator('#plan-import-apply').click();
@@ -217,9 +247,22 @@ test('작성한 계획서를 불러와 고른 항목만 넣고 계획 표현은 
 
   // HWP files get a hint, and pasted text works too; a field already written is kept unless chosen.
   await other.locator('#open-plan-import').click();
-  await other.locator('input[aria-label="계획서 파일"]').setInputFiles({ name: '계획서.hwp', mimeType: 'application/octet-stream', buffer: Buffer.from('HWP Document File') });
+  await other
+    .locator('input[aria-label="계획서 파일"]')
+    .setInputFiles({ name: '계획서.hwp', mimeType: 'application/octet-stream', buffer: Buffer.from('HWP Document File') });
   await expect(other.locator('#plan-import-status')).toContainText('HWPX로 바꿔 저장');
-  await other.locator('#plan-paste').fill(['Ⅰ. 연구의 목적', '토의 수업으로 공감 표현을 늘린다.', 'Ⅱ. 연구 방법', '사전 검사 후 그림책 토의 수업을 운영하고 변화를 살필 것이다.', '참고문헌', '김공감 (2023). 그림책을 활용한 공감 교육. 초등교육연구, 36(2), 45-67.'].join('\n'));
+  await other
+    .locator('#plan-paste')
+    .fill(
+      [
+        'Ⅰ. 연구의 목적',
+        '토의 수업으로 공감 표현을 늘린다.',
+        'Ⅱ. 연구 방법',
+        '사전 검사 후 그림책 토의 수업을 운영하고 변화를 살필 것이다.',
+        '참고문헌',
+        '김공감 (2023). 그림책을 활용한 공감 교육. 초등교육연구, 36(2), 45-67.',
+      ].join('\n'),
+    );
   await other.locator('#plan-paste-read').click();
   const goal = dialog.locator('.plan-finding').filter({ hasText: '개선 목표' });
   await expect(goal).toContainText('지금 입력한 내용을 바꿉니다');

@@ -3,7 +3,9 @@ import JSZip from 'jszip';
 import { download, goToStep, makeExampleDraft, readDocx, readHwpx, startContest, storedProjects } from './helpers';
 
 // Made-up scores of twelve students; one student has no after score.
-const scores = ['사전\t사후', '2\t4', '3\t5', '4\t5', '2\t3', '3\t6', '3\t4', '2\t4', '4\t5', '3\t5', '2\t3', '3\t4', '4\t6', '3\t'].join('\n');
+const scores = ['사전\t사후', '2\t4', '3\t5', '4\t5', '2\t3', '3\t6', '3\t4', '2\t4', '4\t5', '3\t5', '2\t3', '3\t4', '4\t6', '3\t'].join(
+  '\n',
+);
 
 test('붙여넣은 점수로 검정 결과만 남기고, 켜면 사전·사후 그래프를 보고서에 넣는다', async ({ page }) => {
   await startContest(page, '전국현장교육연구대회');
@@ -21,7 +23,9 @@ test('붙여넣은 점수로 검정 결과만 남기고, 켜면 사전·사후 �
   await page.locator('#metric-0-scores').fill('1\t2\n가\t3');
   await expect(page.getByText('두 점수로 읽지 못한 줄이 있습니다: 2번째 줄 ‘가 3’')).toBeVisible();
   await page.locator('#metric-0-scores').fill(scores);
-  await expect(page.locator('#metric-0-scores-preview')).toContainText('12명(한쪽 점수 없는 1명 제외) · 사전 M 2.92, SD 0.79 · 사후 M 4.50, SD 1.00 · t(11) = ');
+  await expect(page.locator('#metric-0-scores-preview')).toContainText(
+    '12명(한쪽 점수 없는 1명 제외) · 사전 M 2.92, SD 0.79 · 사후 M 4.50, SD 1.00 · t(11) = ',
+  );
   await page.locator('#metric-0-scores-apply').click();
   // Only the aggregate stays; the pasted scores are gone.
   await expect(page.locator('#metric-0-scores')).toHaveValue('');
@@ -49,7 +53,9 @@ test('붙여넣은 점수로 검정 결과만 남기고, 켜면 사전·사후 �
   const preview = page.getByRole('dialog', { name: /보고서 미리보기/ });
   await expect(preview.locator('.paper-figure img')).toHaveCount(1);
   await expect(preview.locator('.paper-figure figcaption')).toHaveText('[그림 1] 가상 설명 점수 사전·사후 비교(점)');
-  await expect(preview).toContainText('대응표본 t검정 결과 가상 설명 점수의 사전(M = 2.92, SD = 0.79)과 사후(M = 4.50, SD = 1.00) 차이는 유의수준 .05에서 통계적으로 유의하였고');
+  await expect(preview).toContainText(
+    '대응표본 t검정 결과 가상 설명 점수의 사전(M = 2.92, SD = 0.79)과 사후(M = 4.50, SD = 1.00) 차이는 유의수준 .05에서 통계적으로 유의하였고',
+  );
   await page.keyboard.press('Escape');
   await expect(preview).toBeHidden();
 
