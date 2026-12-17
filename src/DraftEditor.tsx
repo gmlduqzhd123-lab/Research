@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { percent, rewriteGoal, rewriteShare } from './originality';
 import {
   tableRowLimit,
   changedSections,
@@ -17,6 +18,7 @@ import {
   sectionLinks,
   summarizeMetric,
   textLength,
+  automaticDraft,
   type DataTable,
   type Draft,
   type Kind,
@@ -518,6 +520,9 @@ export function DraftEditor({
   const activeIndex = sections.indexOf(section);
   const missingCount = sections.filter(item => item.missing).length;
   const pages = pageEstimate(profile, draft);
+  // The automatic text these sections started from, to show how much of the open one the teacher rewrote.
+  const automatic = useMemo(() => automaticDraft(draft.inputs, draft.evidence, profile.id as ProfileId, draft), [draft, profile.id]);
+  const rewrite = rewriteShare(section.paragraphs, automatic[kind].find(item => item.id === section.id)?.paragraphs ?? []);
   const summary = summaryCheck(draft, profile.id as ProfileId);
   const summaryLabel = profile.documents?.summaryLabel;
   const [tableOpen, setTableOpen] = useState('');
@@ -778,6 +783,19 @@ export function DraftEditor({
                   </>
                 )}
               </p>
+              {rewrite.chars > 0 && (
+                <p className={`rewrite-meter${rewrite.share < rewriteGoal ? ' low' : ''}`} id="rewrite-meter">
+                  <span className="rewrite-bar" aria-hidden="true">
+                    <i style={{ width: percent(rewrite.share) }} />
+                  </span>
+                  자동 문안에서 고쳐 쓴 문장 <strong>{percent(rewrite.share)}</strong>
+                  <small>
+                    {rewrite.share < rewriteGoal
+                      ? ' · 앱이 만든 문장이 대부분입니다. 다른 선생님의 보고서와 같은 문장이 되지 않도록 실제 수업의 장면과 판단으로 고쳐 써 주세요.'
+                      : ' · 자동 문안과 같거나 거의 같은 문장을 뺀 비율입니다.'}
+                  </small>
+                </p>
+              )}
               {editingTable ? (
                 <TableEditor
                   key={`${kind}-${section.id}`}

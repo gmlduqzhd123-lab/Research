@@ -3149,3 +3149,40 @@ input[type='checkbox'] {
   font-size: 12px;
   line-height: 1.5;
 }
+/* How much of the open section differs from the automatic text */
+.rewrite-meter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.rewrite-meter strong {
+  color: #1d6b45;
+}
+.rewrite-meter.low strong {
+  color: #8a5a00;
+}
+.rewrite-meter small {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.rewrite-bar {
+  width: 80px;
+  height: 6px;
+  border-radius: 3px;
+  background: #e7ecf5;
+  overflow: hidden;
+  display: inline-block;
+}
+.rewrite-bar i {
+  display: block;
+  height: 100%;
+  background: #3a9b6c;
+}
+.rewrite-meter.low .rewrite-bar i {
+  background: #d39a2a;
+}

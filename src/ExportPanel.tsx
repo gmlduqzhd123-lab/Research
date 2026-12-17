@@ -14,12 +14,14 @@ import {
   exportBlocker,
   reviewDone,
   reviewSummary,
+  automaticDraft,
   type changedFields,
   type Draft,
   type Kind,
 } from './research';
 import { aiUseStatus, documentLabels, type ContestProfile, type ProfileId } from './competition';
 import { profileStatus } from './ContestBar';
+import { draftRewrites, percent, rewriteGoal } from './originality';
 import { FinalCheck, UsageFeedback } from './FinalCheck';
 import { finalChecks, finalProgress } from './submission';
 import type { Project } from './research';
@@ -90,6 +92,14 @@ export function ExportPanel({
   const dateFixes = dateIssues.filter(item => item.level === 'fix');
   const recheck = sectionsToRecheck(draft);
   const legacy = legacySections(draft, profile.id as ProfileId);
+  const rewrites = draftRewrites(draft, automaticDraft(draft.inputs, draft.evidence, profile.id as ProfileId, draft));
+  const unchanged = rewrites.filter(item => item.share < rewriteGoal);
+  const rewrittenShare =
+    rewrites.reduce((sum, item) => sum + item.rewritten, 0) /
+    Math.max(
+      1,
+      rewrites.reduce((sum, item) => sum + item.chars, 0),
+    );
   const ai = aiUseStatus(profile);
   const summary = reviewSummary(profile.review.criteria, draft, {
     identityFindings: findings.length,
@@ -423,6 +433,40 @@ export function ExportPanel({
                     새 문안으로 다시 만들기
                   </button>
                 </div>
+              </li>
+            )}
+            {rewrites.length > 0 && (
+              <li id="rewrite-check">
+                <div className="review-heading">
+                  <strong>고쳐 쓴 정도</strong>
+                  <span className={unchanged.length ? 'warn-chip' : 'ok-chip'}>
+                    {unchanged.length ? `다듬기 권장 ${unchanged.length}절` : '자동 점검 통과'}
+                  </span>
+                </div>
+                <small>
+                  두 문서 본문의 {percent(rewrittenShare)}가 앱의 자동 문안과 다른 문장입니다.{' '}
+                  {unchanged.length
+                    ? `아래 절은 고쳐 쓴 문장이 ${percent(rewriteGoal)}보다 적어, 같은 앱을 쓴 다른 보고서와 문장이 겹칠 수 있습니다. 실제 수업의 장면·학생 반응·교사의 판단으로 고쳐 써 주세요.`
+                    : '모든 절에서 자동 문안을 충분히 고쳐 썼습니다.'}
+                </small>
+                {unchanged.length > 0 && (
+                  <ul className="finding-list">
+                    {unchanged.slice(0, 10).map(item => (
+                      <li key={`${item.kind}-${item.id}`}>
+                        <span className="warn-chip">{labels[item.kind]}</span>
+                        <span className="finding-text">
+                          {item.title}
+                          <small>고쳐 쓴 문장 {percent(item.share)}</small>
+                        </span>
+                        <span className="finding-actions">
+                          <button type="button" className="text-button" onClick={() => onSection(item.kind, item.id)}>
+                            열기
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             )}
             {[...draft.plan, ...draft.report].some(section => section.edited || section.tableEdited) && (
