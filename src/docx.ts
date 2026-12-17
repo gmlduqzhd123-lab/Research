@@ -8,6 +8,8 @@ const w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 /** Text safe inside XML: escaped and without characters XML 1.0 forbids. */
 const text = (value: string) => value
+  // XML 1.0 forbids these control characters, so they are stripped on purpose.
+  // eslint-disable-next-line no-control-regex
   .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 

@@ -19,6 +19,8 @@ function xml(text: string): XMLDocument {
 }
 
 const elements = (parent: Element | XMLDocument, tag: string) => [...parent.getElementsByTagNameNS(paragraphNs, tag)];
+// XML 1.0 forbids these control characters, so they are stripped on purpose.
+// eslint-disable-next-line no-control-regex
 const allowedXmlText = (text: string) => text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
 const textIn = (paragraph: Element, marker: string) => elements(paragraph, 't').find(node => node.textContent === marker);
 
