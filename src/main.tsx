@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
+import { lockBackup, passwordMinLength, readLockedBackup, unlockBackup } from './backupCrypto';
 import { ErrorBoundary } from './ErrorBoundary';
 import { ContestBar, SetupGuide, type SavedState } from './ContestBar';
-import { useConfirm } from './ConfirmDialog';
+import { useConfirm, usePassword } from './ConfirmDialog';
 import { AccessGate } from './AccessGate';
 import { DraftEditor, VersionPanel } from './DraftEditor';
 import { ResearchForm } from './ResearchForm';
@@ -187,6 +188,7 @@ function ProjectApp({
   const [pickerOpen, setPickerOpen] = useState(initialPicker);
   const [savedProjects, setSavedProjects] = useState<SavedState>({});
   const { ask, dialog } = useConfirm();
+  const { askPassword, passwordDialog } = usePassword();
   const [undo, setUndo] = useState<{ kind: Kind; section: Section } | null>(null);
   const [projectBackup, setLastBackup] = useState(() => readPreference(backupPreference(profileId, slot)));
   const [allBackup, setAllBackup] = useState(() => readPreference(allBackupPreference));
@@ -911,8 +913,18 @@ function ProjectApp({
     setProject(current => setCommentResolved(current, reviewId, index, resolved));
   }
 
-  async function downloadAllBackup() {
+  async function downloadAllBackup(locked = false) {
     setProjectMenu(false);
+    const password = locked
+      ? await askPassword({
+          title: '비밀번호로 잠근 전체 백업',
+          message: `백업 파일을 이 비밀번호로 잠급니다. 파일을 연 사람도 비밀번호 없이는 내용을 볼 수 없습니다. 비밀번호를 잊으면 누구도 열 수 없으니 따로 적어 두세요(${passwordMinLength}자 이상).`,
+          confirmLabel: '잠가서 내려받기',
+          repeat: true,
+          minLength: passwordMinLength,
+        })
+      : null;
+    if (locked && password === null) return;
     try {
       await store.flush();
       const saved = await listAllProjects();
@@ -928,15 +940,16 @@ function ProjectApp({
       const now = new Date().toISOString();
       const ids = new Set(projects.flatMap(item => [...photoIds(item)]));
       const files = await photoFiles(ids).catch(() => ({}));
+      const text = makeFullBackup(projects, now, files);
       downloadFile(
-        new Blob([makeFullBackup(projects, now, files)], { type: 'application/json;charset=utf-8' }),
-        `연구대회 작업실 전체 백업 ${now.slice(0, 10)}.json`,
+        new Blob([password ? await lockBackup(text, password) : text], { type: 'application/json;charset=utf-8' }),
+        `연구대회 작업실 전체 백업${password ? '(잠금)' : ''} ${now.slice(0, 10)}.json`,
       );
       writePreference(allBackupPreference, now);
       setAllBackup(now);
       const contests = new Set(projects.map(item => item.profileId)).size;
       setNotice(
-        `대회 ${contests}개의 프로젝트 ${projects.length}개를 한 파일로 내려받았습니다. 다른 기기에서는 프로젝트 메뉴의 ‘백업 불러오기’로 한 번에 옮길 수 있습니다.`,
+        `대회 ${contests}개의 프로젝트 ${projects.length}개를 한 파일로${password ? ' 비밀번호로 잠가' : ''} 내려받았습니다. 다른 기기에서는 프로젝트 메뉴의 ‘백업 불러오기’로 한 번에 옮길 수 있습니다.`,
       );
     } catch {
       setNotice('전체 백업을 만들지 못했습니다. 프로젝트마다 ‘백업 다운로드’로 내려받아 주세요.');
@@ -998,7 +1011,20 @@ function ProjectApp({
     try {
       // Backups with photos are larger: about 0.3 MB a photo.
       if (file.size > 200_000_000) throw new Error('200MB 이하의 연구 프로젝트 백업을 선택해 주세요.');
-      const text = await file.text();
+      let text = await file.text();
+      const locked = readLockedBackup(text);
+      if (locked) {
+        setProjectMenu(false);
+        const password = await askPassword({
+          title: '잠긴 백업 열기',
+          message: '비밀번호로 잠근 백업 파일입니다. 잠글 때 쓴 비밀번호를 입력해 주세요.',
+          confirmLabel: '열기',
+          repeat: false,
+          minLength: 1,
+        });
+        if (password === null) return;
+        text = await unlockBackup(locked, password);
+      }
       if (readAiSuggestions(text).matched) {
         setProjectMenu(false);
         if (!project.draft) {
@@ -1123,7 +1149,8 @@ function ProjectApp({
               onCreate={createProject}
               onDuplicate={duplicateProject}
               onBackup={downloadBackup}
-              onAllBackup={downloadAllBackup}
+              onAllBackup={() => downloadAllBackup()}
+              onLockedBackup={() => downloadAllBackup(true)}
               onImport={() => inputFile.current?.click()}
               onDelete={resetProject}
             />
@@ -1464,6 +1491,7 @@ function ProjectApp({
         </Suspense>
       )}
       {dialog}
+      {passwordDialog}
       <footer>
         <p className="ys-credit">
           © 2026 엽쌤. All rights reserved. · <a href="https://gmlduqzhd123-lab.github.io/YScode/">엽쌤의 다른 앱 보기 →</a>

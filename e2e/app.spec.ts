@@ -184,13 +184,11 @@ test('예전 기준으로 만든 프로젝트를 불러오면 기준 갱신을 �
   await page.getByRole('button', { name: /^프로젝트/ }).click();
   const backup = JSON.parse((await download(page, () => page.getByRole('button', { name: '백업 다운로드' }).click())).toString('utf8'));
   await page.getByRole('button', { name: /^프로젝트/ }).click();
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'old.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify({ ...backup, profileRevision: '2026-01-01' })),
-    });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'old.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...backup, profileRevision: '2026-01-01' })),
+  });
   await page.locator('dialog').getByRole('button', { name: '불러오기' }).click();
   await expect(page.locator('.revision-note')).toContainText('이 대회의 기준이 갱신되었습니다');
   await page.getByRole('button', { name: '새 기준으로 초안 다시 만들기' }).click();
@@ -431,6 +429,45 @@ test('모든 대회의 프로젝트를 한 파일로 백업해 다른 브라우�
   await other.getByRole('button', { name: /^프로젝트/ }).click();
   await other.locator('input[type=file]').setInputFiles({ name: 'all.json', mimeType: 'application/json', buffer: file });
   await expect(other.getByText('전체 백업에서 새로 추가할 프로젝트가 없습니다.', { exact: false })).toBeVisible();
+  await other.close();
+});
+
+test('전체 백업을 비밀번호로 잠그면 파일에 내용이 보이지 않고, 맞는 비밀번호로만 되살린다', async ({ page, browser }) => {
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await page.locator('#document-content').fill('잠근 백업에 든 가상 교사 문장');
+  await expect(page.locator('.save-state.header-save')).toContainText('저장됨');
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  await page.getByRole('button', { name: '비밀번호로 잠근 전체 백업' }).click();
+  const lock = page.getByRole('dialog', { name: '비밀번호로 잠근 전체 백업' });
+  await lock.getByLabel('비밀번호', { exact: true }).fill('가상비밀번호12');
+  await lock.getByLabel('비밀번호 확인').fill('가상비밀번호34');
+  await lock.getByRole('button', { name: '잠가서 내려받기' }).click();
+  await expect(lock).toContainText('두 비밀번호가 다릅니다.');
+  await lock.getByLabel('비밀번호 확인').fill('가상비밀번호12');
+  const file = await download(page, () => lock.getByRole('button', { name: '잠가서 내려받기' }).click());
+  const text = file.toString('utf8');
+  expect(JSON.parse(text).kind).toBe('research-studio-locked-backup');
+  for (const secret of ['잠근 백업에 든 가상 교사 문장', 'field-national-70-2026', 'projects']) expect(text).not.toContain(secret);
+  await expect(page.getByText('한 파일로 비밀번호로 잠가 내려받았습니다.', { exact: false })).toBeVisible();
+
+  const other = await browser.newPage({ storageState: unlockedState('http://127.0.0.1:4173') });
+  await startContest(other, '전국현장교육연구대회');
+  await other.getByRole('button', { name: /^프로젝트/ }).click();
+  await other.locator('input[type=file]').setInputFiles({ name: 'locked.json', mimeType: 'application/json', buffer: file });
+  const open = other.getByRole('dialog', { name: '잠긴 백업 열기' });
+  await open.getByLabel('비밀번호', { exact: true }).fill('틀린비밀번호');
+  await open.getByRole('button', { name: '열기' }).click();
+  await expect(other.locator('.announcements')).toContainText('비밀번호가 맞지 않거나 파일이 바뀌었습니다.');
+  await other.getByRole('button', { name: /^프로젝트/ }).click();
+  await other.locator('input[type=file]').setInputFiles({ name: 'locked.json', mimeType: 'application/json', buffer: file });
+  await open.getByLabel('비밀번호', { exact: true }).fill('가상비밀번호12');
+  await open.getByRole('button', { name: '열기' }).click();
+  await other.locator('dialog').getByRole('button', { name: '불러오기' }).click();
+  await expect(other.getByText('전체 백업에서 프로젝트 1개를', { exact: false })).toBeVisible();
+  await expect(other.locator('nav.steps')).toBeVisible();
+  await goToStep(other, /초안 편집/);
+  await expect(other.locator('#document-content')).toHaveValue('잠근 백업에 든 가상 교사 문장');
   await other.close();
 });
 

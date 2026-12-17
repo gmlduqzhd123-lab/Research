@@ -22,6 +22,7 @@ export function ProjectMenu({
   onDuplicate,
   onBackup,
   onAllBackup,
+  onLockedBackup,
   onImport,
   onDelete,
 }: {
@@ -42,6 +43,7 @@ export function ProjectMenu({
   onDuplicate: () => void;
   onBackup: () => void;
   onAllBackup: () => void;
+  onLockedBackup: () => void;
   onImport: () => void;
   onDelete: () => void;
 }) {
@@ -126,6 +128,9 @@ export function ProjectMenu({
           </button>
           <button type="button" onClick={onAllBackup}>
             모든 대회 한 파일로 백업
+          </button>
+          <button type="button" onClick={onLockedBackup}>
+            비밀번호로 잠근 전체 백업
           </button>
           <button type="button" onClick={onImport}>
             백업 불러오기

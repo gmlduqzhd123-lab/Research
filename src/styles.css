@@ -3102,3 +3102,24 @@ input[type='checkbox'] {
 .first-guide strong {
   margin-right: 4px;
 }
+.password-dialog label {
+  display: block;
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.password-dialog input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  border: 1px solid #d3dcec;
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 15px;
+}
+.password-dialog .field-error {
+  min-height: 1.2em;
+  margin-top: 8px;
+  color: #b3261e;
+  font-size: 13px;
+}
