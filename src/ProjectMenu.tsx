@@ -25,6 +25,7 @@ export function ProjectMenu({
   onLockedBackup,
   onImport,
   onDelete,
+  onQuick,
 }: {
   stats: string;
   open: boolean;
@@ -46,6 +47,7 @@ export function ProjectMenu({
   onLockedBackup: () => void;
   onImport: () => void;
   onDelete: () => void;
+  onQuick: () => void;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -115,6 +117,16 @@ export function ProjectMenu({
           </button>
           <button type="button" disabled={projects.length >= projectLimit} onClick={onDuplicate}>
             지금 프로젝트 복제
+          </button>
+          <button
+            type="button"
+            id="open-quick-record"
+            onClick={() => {
+              onQuick();
+              onClose();
+            }}
+          >
+            빠른 수업 기록
           </button>
           <hr />
           <button

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { lockBackup, passwordMinLength, readLockedBackup, unlockBackup } from './backupCrypto';
+import { QuickRecord, type QuickLesson } from './QuickRecord';
 import { ErrorBoundary } from './ErrorBoundary';
 import { ContestBar, SetupGuide, type SavedState } from './ContestBar';
 import { useConfirm, usePassword } from './ConfirmDialog';
@@ -43,6 +44,7 @@ import {
   exampleResearch,
   exampleEvidence,
   blankEvidence,
+  blankLesson,
   exportBlocker,
   newProject,
   updateReport,
@@ -189,6 +191,28 @@ function ProjectApp({
   const [savedProjects, setSavedProjects] = useState<SavedState>({});
   const { ask, dialog } = useConfirm();
   const { askPassword, passwordDialog } = usePassword();
+  // The home-screen shortcut opens ./#quick: the quick lesson record of the open project.
+  const [quickOpen, setQuickOpen] = useState(false);
+  useEffect(() => {
+    const open = () => {
+      if (window.location.hash !== '#quick') return;
+      setQuickOpen(true);
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+  }, []);
+  function saveQuick(lesson: QuickLesson) {
+    setProject(current => ({
+      ...current,
+      evidence: { ...current.evidence, lessons: [...current.evidence.lessons, { ...blankLesson, ...lesson, id: newId() }] },
+    }));
+    setQuickOpen(false);
+    setNotice(
+      `${lesson.date ? `${lesson.date} ` : ''}수업 기록을 실행·근거에 추가했습니다. 보고서에 넣으려면 실행·근거에서 ‘보고서에 기록 반영’을 눌러 주세요.`,
+    );
+  }
   const [undo, setUndo] = useState<{ kind: Kind; section: Section } | null>(null);
   const [projectBackup, setLastBackup] = useState(() => readPreference(backupPreference(profileId, slot)));
   const [allBackup, setAllBackup] = useState(() => readPreference(allBackupPreference));
@@ -1153,6 +1177,7 @@ function ProjectApp({
               onLockedBackup={() => downloadAllBackup(true)}
               onImport={() => inputFile.current?.click()}
               onDelete={resetProject}
+              onQuick={() => setQuickOpen(true)}
             />
             <input type="file" accept="application/json,.json" ref={inputFile} hidden onChange={importBackup} />
           </div>
@@ -1498,6 +1523,15 @@ function ProjectApp({
       )}
       {dialog}
       {passwordDialog}
+      {quickOpen && ready && (
+        <QuickRecord
+          planned={project.draft ? plannedLessons(project.draft.plan) : []}
+          recorded={project.evidence.lessons.map(item => item.planned).filter(Boolean)}
+          full={project.evidence.lessons.length >= 40}
+          onSave={saveQuick}
+          onClose={() => setQuickOpen(false)}
+        />
+      )}
       <footer>
         <p className="ys-credit">
           © 2026 엽쌤. All rights reserved. · <a href="https://gmlduqzhd123-lab.github.io/YScode/">엽쌤의 다른 앱 보기 →</a>

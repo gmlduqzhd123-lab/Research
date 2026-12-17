@@ -73,3 +73,34 @@ test('검사 도구 기록지를 학급 인원만큼 번호 칸으로 인쇄한�
   await expect(sheet).toHaveCount(0);
   await expect(page.locator('#open-tool-sheet')).toBeFocused();
 });
+
+test('홈 화면 바로가기(#quick)와 프로젝트 메뉴에서 빠른 수업 기록을 남긴다', async ({ page, request }) => {
+  const manifest = await (await request.get('./manifest.webmanifest')).json();
+  expect(manifest.shortcuts[0]).toMatchObject({ name: '빠른 수업 기록', url: './#quick' });
+
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await page.goto('./#quick');
+  const quick = page.getByRole('dialog', { name: '빠른 수업 기록' });
+  await expect(quick).toBeVisible();
+  await expect(page).not.toHaveURL(/#quick/);
+  await expect(quick.locator('#quick-planned')).not.toHaveValue('');
+  await quick.getByRole('button', { name: '기록 저장' }).click();
+  await expect(quick).toContainText('수업 활동을 적어 주세요.');
+  await quick.locator('#quick-date').fill('2026-11-18');
+  await quick.locator('#quick-activity').fill('가상 근거 카드 모둠 토의');
+  await quick.locator('#quick-observation').fill('근거를 두 가지 이상 든 모둠이 늘었다.');
+  await quick.getByRole('button', { name: '기록 저장' }).click();
+  await expect(quick).toHaveCount(0);
+  await expect(page.locator('.announcements')).toContainText('2026-11-18 수업 기록을 실행·근거에 추가했습니다.');
+  await goToStep(page, /실행·근거/);
+  await expect(page.locator('#lesson-0-activity')).toHaveValue('가상 근거 카드 모둠 토의');
+  await expect(page.locator('#lesson-0-date')).toHaveValue('2026-11-18');
+
+  // The project menu opens it too, offering the next planned lesson without a record.
+  await page.getByRole('button', { name: /^프로젝트/ }).click();
+  await page.locator('#open-quick-record').click();
+  await expect(quick.locator('#quick-planned option:checked')).not.toContainText('기록 있음');
+  await page.keyboard.press('Escape');
+  await expect(quick).toHaveCount(0);
+});

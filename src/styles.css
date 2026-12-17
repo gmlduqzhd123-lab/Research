@@ -3318,3 +3318,27 @@ input[type='checkbox'] {
   padding: 3px 5px;
   line-height: 1.35;
 }
+.quick-record label {
+  display: block;
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.quick-record input,
+.quick-record select,
+.quick-record textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  border: 1px solid #d3dcec;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 15px;
+}
+.quick-record .field-error {
+  min-height: 1.2em;
+  margin-top: 8px;
+  color: #b3261e;
+  font-size: 13px;
+}
