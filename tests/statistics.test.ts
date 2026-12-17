@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import JSZip from 'jszip';
-import { effectLabel, fixed, pairedTest, pText, readScorePairs, tTwoSided } from '../src/statistics';
+import { effectLabel, fixed, pairedTest, pText, readScorePairs, signedRankTest, tTwoSided } from '../src/statistics';
 import {
   blankEvidence,
   blankMetric,
@@ -203,7 +203,23 @@ test('backups keep the test results and reject malformed ones', () => {
   const restored = parseBackup(JSON.stringify(project));
   assert.deepEqual(restored.evidence.metrics[0].stats, evidence.metrics[0].stats);
   assert.equal(restored.evidence.charts, true);
-  for (const bad of [{ n: 'x' }, { p: '0.01' }, { extra: 1 }, { t: 'x' }, { beforeSd: null }]) {
+  const ranked = { ...evidence.metrics[0], stats: { ...evidence.metrics[0].stats!, method: 'wilcoxon' as const } };
+  assert.equal(
+    parseBackup(JSON.stringify({ ...project, evidence: { ...evidence, metrics: [ranked] } })).evidence.metrics[0].stats?.method,
+    'wilcoxon',
+  );
+  const wilcoxon = evidence.metrics[0].stats!.wilcoxon!;
+  for (const bad of [
+    { n: 'x' },
+    { p: '0.01' },
+    { extra: 1 },
+    { t: 'x' },
+    { beforeSd: null },
+    { method: 'sign' },
+    { method: 'wilcoxon', wilcoxon: undefined },
+    { wilcoxon: { ...wilcoxon, z: '1' } },
+    { wilcoxon: { ...wilcoxon, extra: 1 } },
+  ]) {
     assert.throws(() =>
       parseBackup(
         JSON.stringify({
@@ -276,4 +292,30 @@ test('charts follow the results table, are numbered after the photos and add to 
   );
   assert.ok(docx.file('word/media/photo1.jpeg'));
   assert.match(await docx.file('word/document.xml')!.async('string'), /\[그림 1\] 설명 점수 사전·사후 비교\(점\)/);
+});
+
+const zipPairs = (before: number[], after: number[]) => before.map((value, index) => [value, after[index]] as [number, number]);
+
+test('the Wilcoxon signed-rank test matches SciPy: exact p, tied ranks and Z from the smaller rank sum', () => {
+  // Reference values from scipy.stats.wilcoxon (exact p) and the tie-corrected normal Z.
+  const allUp = signedRankTest(zipPairs([10, 20, 30, 40, 50, 60, 70, 80], [11, 22, 33, 44, 55, 66, 77, 88]));
+  assert.deepEqual([allUp.changed, allUp.z, allUp.p, allUp.beforeMedian, allUp.afterMedian], [8, -2.5205, 0.007813, 45, 49.5]);
+  const tied = signedRankTest(zipPairs([3, 4, 2, 5, 3, 4, 3, 2, 4, 3, 5, 2], [4, 5, 4, 5, 3, 5, 4, 4, 4, 5, 4, 3]));
+  assert.deepEqual([tied.changed, tied.z, tied.p], [9, -2.3321, 0.027344]);
+  assert.equal(tied.r, Number((2.3321 / Math.sqrt(12)).toFixed(4)));
+  const mixed = signedRankTest(zipPairs([70, 82, 65, 90, 75, 60, 88, 72, 68, 80], [75, 85, 60, 92, 80, 66, 85, 79, 74, 83]));
+  assert.deepEqual([mixed.z, mixed.p], [-1.8968, 0.0625]);
+  const still = signedRankTest(zipPairs([3, 4], [3, 4]));
+  assert.deepEqual([still.changed, still.z, still.p, still.r], [0, null, null, null]);
+});
+
+test('a metric tested with Wilcoxon reports medians, Z, p and r instead of t', () => {
+  const stats = pairedTest(zipPairs([70, 82, 65, 90, 75, 60, 88, 72, 68, 80], [75, 85, 60, 92, 80, 66, 85, 79, 74, 83]))!;
+  const sentence = statsSentence('가상 점수', { ...stats, method: 'wilcoxon' });
+  assert.match(sentence, /Wilcoxon 부호순위 검정/);
+  assert.match(sentence, /사전\(Mdn = 73\.50\)과 사후\(Mdn = 79\.50\)/);
+  assert.match(sentence, /Z = -1\.90, p = \.063/);
+  assert.match(sentence, /유의하지 않았다/);
+  assert.doesNotMatch(sentence, /t\(/);
+  assert.match(statsSentence('가상 점수', stats), /대응표본 t검정/);
 });

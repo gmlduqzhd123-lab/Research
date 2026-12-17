@@ -242,10 +242,19 @@ const optionalBoolean = (value: unknown) => value === undefined || typeof value 
 // Fields added after version 2 shipped; older projects simply lack them.
 /** A paired test kept with a metric: numbers only, never the students' scores. */
 const statNumbers = ['n', 'excluded', 'beforeMean', 'beforeSd', 'afterMean', 'afterSd', 'diffMean', 'diffSd', 'df'];
+const nullableNumber = (value: unknown) => value === null || (typeof value === 'number' && Number.isFinite(value));
+const optionalSignedRank = (value: unknown) =>
+  value === undefined ||
+  (record(value) &&
+    Object.keys(value).every(key => ['beforeMedian', 'afterMedian', 'changed', 'z', 'p', 'r'].includes(key)) &&
+    ['beforeMedian', 'afterMedian', 'changed'].every(key => typeof value[key] === 'number' && Number.isFinite(value[key])) &&
+    ['z', 'p', 'r'].every(key => nullableNumber(value[key])));
 const optionalStats = (value: unknown) =>
   value === undefined ||
   (record(value) &&
-    Object.keys(value).every(key => [...statNumbers, 't', 'p', 'd'].includes(key)) &&
+    Object.keys(value).every(key => [...statNumbers, 't', 'p', 'd', 'wilcoxon', 'method'].includes(key)) &&
+    optionalSignedRank(value.wilcoxon) &&
+    (value.method === undefined || (value.method === 'wilcoxon' && value.wilcoxon !== undefined)) &&
     statNumbers.every(key => typeof value[key] === 'number' && Number.isFinite(value[key])) &&
     ['t', 'p', 'd'].every(key => value[key] === null || (typeof value[key] === 'number' && Number.isFinite(value[key]))));
 const optionalText = (value: unknown, keys: string[], max = 200) =>

@@ -31,8 +31,20 @@ import type { Photo, Project } from './research';
 import { ScheduleCard } from './ScheduleCard';
 import { fixed, pairedTest, pText, readScorePairs, smallSample, type PairedStats } from './statistics';
 
+const tLine = (stats: PairedStats) =>
+  stats.t === null || stats.p === null || stats.d === null
+    ? '모든 학생의 변화 폭이 같아 t검정을 할 수 없습니다'
+    : `대응표본 t검정 t(${stats.df}) = ${fixed(stats.t)}, ${pText(stats.p)}, d = ${fixed(stats.d)}`;
+const rankLine = (stats: PairedStats) => {
+  const rank = stats.wilcoxon;
+  if (!rank) return '';
+  const medians = `사전 Mdn ${fixed(rank.beforeMedian)} · 사후 Mdn ${fixed(rank.afterMedian)}`;
+  return rank.z === null || rank.p === null || rank.r === null
+    ? `${medians} · 점수가 달라진 학생이 없어 Wilcoxon 검정을 할 수 없습니다`
+    : `${medians} · Wilcoxon 부호순위 검정 Z = ${fixed(rank.z)}, ${pText(rank.p)}, r = ${fixed(rank.r)}`;
+};
 const statsLine = (stats: PairedStats) =>
-  `${stats.n}명${stats.excluded ? `(한쪽 점수 없는 ${stats.excluded}명 제외)` : ''} · 사전 M ${fixed(stats.beforeMean)}, SD ${fixed(stats.beforeSd)} · 사후 M ${fixed(stats.afterMean)}, SD ${fixed(stats.afterSd)} · ${stats.t === null || stats.p === null || stats.d === null ? '모든 학생의 변화 폭이 같아 검정할 수 없습니다' : `t(${stats.df}) = ${fixed(stats.t)}, ${pText(stats.p)}, d = ${fixed(stats.d)}`}`;
+  `${stats.n}명${stats.excluded ? `(한쪽 점수 없는 ${stats.excluded}명 제외)` : ''} · 사전 M ${fixed(stats.beforeMean)}, SD ${fixed(stats.beforeSd)} · 사후 M ${fixed(stats.afterMean)}, SD ${fixed(stats.afterSd)} · ${stats.method === 'wilcoxon' ? rankLine(stats) : tLine(stats)}`;
 
 /**
  * Scores pasted from a spreadsheet give the means, standard deviations and a paired t-test. Only those
@@ -43,6 +55,8 @@ function ScoreTest({ metric, index, onChange }: { metric: Metric; index: number;
   const read = scores.trim() ? readScorePairs(scores) : null;
   const preview = read && !read.errors.length ? pairedTest(read.pairs, read.excluded) : null;
   const kept = metricStats(metric);
+  const [method, setMethod] = useState<'t' | 'wilcoxon'>(metric.stats?.method ?? 't');
+  const chosen = preview ? { ...preview, ...(method === 'wilcoxon' ? { method: 'wilcoxon' as const } : {}) } : null;
   const apply = (stats: PairedStats) => {
     onChange({
       ...metric,
@@ -89,11 +103,27 @@ function ScoreTest({ metric, index, onChange }: { metric: Metric; index: number;
         </p>
       )}
       {preview && (
+        <fieldset className="test-method">
+          <legend>보고서에 쓸 검정</legend>
+          <label>
+            <input type="radio" name={`metric-${index}-method`} checked={method === 't'} onChange={() => setMethod('t')} /> 대응표본 t검정
+          </label>
+          <label>
+            <input type="radio" name={`metric-${index}-method`} checked={method === 'wilcoxon'} onChange={() => setMethod('wilcoxon')} />{' '}
+            Wilcoxon 부호순위 검정
+          </label>
+          <small>
+            학생 수가 적거나(대략 30명 미만) 점수가 한쪽으로 몰려 있으면 정규분포를 가정하지 않는 Wilcoxon 부호순위 검정이 더 알맞습니다.
+            대회나 지도 교수가 정한 방법이 있으면 그것을 따르세요.
+          </small>
+        </fieldset>
+      )}
+      {preview && chosen && (
         <div className="inline-note" role="status" id={`metric-${index}-scores-preview`}>
-          {statsLine(preview)}
+          {statsLine(chosen)}
           {preview.n < smallSample ? ` · 유효 인원이 ${smallSample}명보다 적어 보고서에 해석 주의를 함께 씁니다.` : ''}
           <div className="score-actions">
-            <button type="button" className="button light" id={`metric-${index}-scores-apply`} onClick={() => apply(preview)}>
+            <button type="button" className="button light" id={`metric-${index}-scores-apply`} onClick={() => apply(chosen)}>
               집계에 넣기
             </button>
           </div>

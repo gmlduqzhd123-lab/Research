@@ -1,5 +1,5 @@
 /** Pre/post measures: summaries, tests, charts and level counts for the report. */
-import { effectLabel, fixed, pText, smallSample, type PairedStats } from './statistics';
+import { effectLabel, fixed, pText, smallSample, type PairedStats, type SignedRank } from './statistics';
 import { type Metric, type Evidence, tidy } from './model';
 
 export function finiteValue(value: string) {
@@ -114,6 +114,7 @@ export function metricStats(metric: Metric): PairedStats | null {
 
 /** The test as one sentence of a report, careful about small groups and non-significant changes. */
 export function statsSentence(label: string, stats: PairedStats) {
+  if (stats.method === 'wilcoxon' && stats.wilcoxon) return signedRankSentence(label, stats, stats.wilcoxon);
   const groups = `사전(M = ${fixed(stats.beforeMean)}, SD = ${fixed(stats.beforeSd)})과 사후(M = ${fixed(stats.afterMean)}, SD = ${fixed(stats.afterSd)})`;
   if (stats.t === null || stats.p === null || stats.d === null)
     return `${label}의 ${groups}는 모든 학생이 같은 폭으로 달라져 대응표본 t검정을 하지 않았다.`;
@@ -139,4 +140,18 @@ export const levelsMismatch = (value = '', n = '') => Boolean(tidy(value)) && !l
 export function metricsComparable(evidence: Evidence, classSize = '') {
   const labelled = evidence.metrics.filter(metric => tidy(metric.label));
   return labelled.length > 0 && labelled.every(metric => summarizeMetric(metric, classSize).comparable);
+}
+
+/** The Wilcoxon signed-rank result as a report sentence: medians, Z, p and r, with the same cautions. */
+function signedRankSentence(label: string, stats: PairedStats, rank: SignedRank) {
+  const groups = `사전(Mdn = ${fixed(rank.beforeMedian)})과 사후(Mdn = ${fixed(rank.afterMedian)})`;
+  if (rank.z === null || rank.p === null || rank.r === null)
+    return `${label}의 ${groups}는 점수가 달라진 학생이 없어 Wilcoxon 부호순위 검정을 하지 않았다.`;
+  const test = `Z = ${fixed(rank.z)}, ${pText(rank.p)}`;
+  const effect = `효과 크기 r = ${fixed(rank.r)}`;
+  const small = stats.n < smallSample ? ` 다만 유효 인원이 ${stats.n}명으로 적어 결과를 일반화하기 어렵다.` : '';
+  const size = rank.r >= 0.5 ? '큰' : rank.r >= 0.3 ? '중간' : rank.r >= 0.1 ? '작은' : '매우 작은';
+  return rank.p < 0.05
+    ? `정규분포를 가정하기 어려워 Wilcoxon 부호순위 검정을 한 결과 ${label}의 ${groups} 차이는 유의수준 .05에서 통계적으로 유의하였고(${test}), ${effect}로 ${size} 편이다.${small}`
+    : `정규분포를 가정하기 어려워 Wilcoxon 부호순위 검정을 한 결과 ${label}의 ${groups} 차이는 유의수준 .05에서 통계적으로 유의하지 않았다(${test}, ${effect}). 이 지표의 변화는 경향으로만 해석한다.${small}`;
 }

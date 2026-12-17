@@ -20,6 +20,23 @@ export type PairedStats = {
   p: number | null;
   /** Effect size d for paired scores: mean change over the standard deviation of the changes. */
   d: number | null;
+  /** The Wilcoxon signed-rank test of the same pairs, for small or skewed groups. */
+  wilcoxon?: SignedRank;
+  /** The test the report uses; absent means the paired t-test. */
+  method?: 'wilcoxon';
+};
+
+export type SignedRank = {
+  beforeMedian: number;
+  afterMedian: number;
+  /** Students whose score changed; unchanged pairs drop out of the ranks. */
+  changed: number;
+  /** Standardized statistic as SPSS reports it (from the smaller rank sum, so zero or below); null when nobody changed. */
+  z: number | null;
+  /** Two-sided p: exact over the signs of the ranks for up to 50 changed students, else the normal approximation. */
+  p: number | null;
+  /** Effect size r = |z| / √n. */
+  r: number | null;
 };
 
 const round = (value: number, digits = 4) => Number(value.toFixed(digits));
@@ -144,6 +161,73 @@ export function pairedTest(pairs: readonly (readonly [number, number])[], exclud
     df,
     p: t === null ? null : round(tTwoSided(t, df), 6),
     d: diffSd > 0 ? round(diffMean / diffSd) : null,
+    wilcoxon: signedRankTest(pairs),
+  };
+}
+
+function median(values: readonly number[]) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** Standard normal two-sided p, from the complementary error function (Abramowitz–Stegun 7.1.26). */
+export function normalTwoSided(z: number) {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const erfc = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-x * x);
+  return Math.min(1, erfc);
+}
+
+/** The Wilcoxon signed-rank test: ranks of the absolute changes, ties sharing their mean rank. */
+export function signedRankTest(pairs: readonly (readonly [number, number])[]): SignedRank {
+  const diffs = pairs.map(pair => pair[1] - pair[0]).filter(diff => diff !== 0);
+  const order = diffs.map((diff, index) => ({ size: Math.abs(diff), index })).sort((a, b) => a.size - b.size);
+  // Doubled ranks stay whole numbers when tied ranks average to a half.
+  const doubled = new Array<number>(diffs.length);
+  const ties: number[] = [];
+  for (let start = 0; start < order.length;) {
+    let end = start;
+    while (end + 1 < order.length && order[end + 1].size === order[start].size) end += 1;
+    for (let k = start; k <= end; k += 1) doubled[order[k].index] = start + end + 2;
+    ties.push(end - start + 1);
+    start = end + 1;
+  }
+  const n = diffs.length;
+  const base = {
+    beforeMedian: round(median(pairs.map(pair => pair[0]))),
+    afterMedian: round(median(pairs.map(pair => pair[1]))),
+    changed: n,
+  };
+  if (!n) return { ...base, z: null, p: null, r: null };
+  const plus2 = diffs.reduce((sum, diff, index) => sum + (diff > 0 ? doubled[index] : 0), 0);
+  const total2 = n * (n + 1);
+  const smaller = Math.min(plus2, total2 - plus2) / 2;
+  const variance = (n * (n + 1) * (2 * n + 1)) / 24 - ties.reduce((sum, t) => sum + t ** 3 - t, 0) / 48;
+  const z = variance > 0 ? (smaller - (n * (n + 1)) / 4) / Math.sqrt(variance) : null;
+  let p: number | null = z === null ? null : normalTwoSided(z);
+  if (n <= 50) {
+    // Every sign pattern of the ranks is equally likely when nothing changed on average.
+    let chance = new Float64Array(total2 + 1);
+    chance[0] = 1;
+    for (const rank of doubled) {
+      const next = new Float64Array(total2 + 1);
+      for (let sum = 0; sum <= total2; sum += 1) {
+        if (!chance[sum]) continue;
+        next[sum] += chance[sum] / 2;
+        next[sum + rank] += chance[sum] / 2;
+      }
+      chance = next;
+    }
+    let tail = 0;
+    for (let sum = 0; sum <= Math.min(plus2, total2 - plus2); sum += 1) tail += chance[sum];
+    p = Math.min(1, 2 * tail);
+  }
+  return {
+    ...base,
+    z: z === null ? null : round(z),
+    p: p === null ? null : round(p, 6),
+    r: z === null ? null : round(Math.abs(z) / Math.sqrt(pairs.length)),
   };
 }
 

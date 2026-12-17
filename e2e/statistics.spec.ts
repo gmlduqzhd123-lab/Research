@@ -24,7 +24,7 @@ test('붙여넣은 점수로 검정 결과만 남기고, 켜면 사전·사후 �
   await expect(page.getByText('두 점수로 읽지 못한 줄이 있습니다: 2번째 줄 ‘가 3’')).toBeVisible();
   await page.locator('#metric-0-scores').fill(scores);
   await expect(page.locator('#metric-0-scores-preview')).toContainText(
-    '12명(한쪽 점수 없는 1명 제외) · 사전 M 2.92, SD 0.79 · 사후 M 4.50, SD 1.00 · t(11) = ',
+    '12명(한쪽 점수 없는 1명 제외) · 사전 M 2.92, SD 0.79 · 사후 M 4.50, SD 1.00 · 대응표본 t검정 t(11) = ',
   );
   await page.locator('#metric-0-scores-apply').click();
   // Only the aggregate stays; the pasted scores are gone.
@@ -76,4 +76,30 @@ test('붙여넣은 점수로 검정 결과만 남기고, 켜면 사전·사후 �
   const word = await JSZip.loadAsync(docx);
   expect(Object.keys(word.files).filter(name => name.startsWith('word/media/') && name.endsWith('.jpeg'))).toHaveLength(1);
   expect(await readDocx(page, docx)).toContain('[그림 1] 가상 설명 점수 사전·사후 비교(점)');
+});
+
+test('인원이 적거나 점수가 치우치면 Wilcoxon 부호순위 검정을 골라 보고서 문장을 바꾼다', async ({ page }) => {
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /실행·근거/);
+  await page.getByRole('button', { name: '+ 지표 추가' }).click();
+  await page.locator('#metric-0-label').fill('가상 설명 점수');
+  await page.locator('#metric-0-unit').fill('점');
+  await page.getByText('학생별 점수로 검정하기').click();
+  await page.locator('#metric-0-scores').fill(scores);
+  await expect(page.locator('#metric-0-scores-preview')).toContainText('대응표본 t검정');
+  await page.getByLabel('Wilcoxon 부호순위 검정').check();
+  await expect(page.locator('#metric-0-scores-preview')).toContainText('사전 Mdn 3.00 · 사후 Mdn 4.50 · Wilcoxon 부호순위 검정 Z = ');
+  await page.locator('#metric-0-scores-apply').click();
+  await expect(page.locator('#metric-0-stats')).toContainText('Wilcoxon 부호순위 검정 Z = ');
+  await expect.poll(() => storedProjects(page)).toContain('"method":"wilcoxon"');
+  await page.locator('#apply-evidence').click();
+  await expect(page.locator('#evidence-confirmation')).toBeVisible();
+  await goToStep(page, /점검·출력/);
+  await page.getByRole('button', { name: /보고서 미리보기$/ }).click();
+  const preview = page.getByRole('dialog', { name: /보고서 미리보기/ });
+  await expect(preview).toContainText(
+    '정규분포를 가정하기 어려워 Wilcoxon 부호순위 검정을 한 결과 가상 설명 점수의 사전(Mdn = 3.00)과 사후(Mdn = 4.50) 차이는 유의수준 .05에서 통계적으로 유의하였고',
+  );
+  await expect(preview).not.toContainText('대응표본 t검정 결과 가상 설명 점수');
 });
