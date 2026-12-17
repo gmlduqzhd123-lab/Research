@@ -2,8 +2,17 @@ import { documentLabels, getProfile, isMaterialsContest, type ProfileId } from '
 import { chartSize, reportCharts, researchTitle, summaryItems, type DataTable, type Draft, type Kind } from './research';
 import { exportablePhotos, figureCaption, figureSize } from './photos';
 
-export type Marker = 'STUDIO_KIND' | 'STUDIO_TITLE' | 'STUDIO_META' | 'STUDIO_NOTICE' | 'STUDIO_HEADING' | 'STUDIO_SUBHEAD'
-  | 'STUDIO_BODY' | 'STUDIO_TOC_HEADER' | 'STUDIO_TOC_LINE' | 'STUDIO_FIGURE';
+export type Marker =
+  | 'STUDIO_KIND'
+  | 'STUDIO_TITLE'
+  | 'STUDIO_META'
+  | 'STUDIO_NOTICE'
+  | 'STUDIO_HEADING'
+  | 'STUDIO_SUBHEAD'
+  | 'STUDIO_BODY'
+  | 'STUDIO_TOC_HEADER'
+  | 'STUDIO_TOC_LINE'
+  | 'STUDIO_FIGURE';
 
 /**
  * One paragraph or table of an exported document. `preview` is the text the HWPX preview gets for
@@ -42,8 +51,13 @@ export function documentOutline(draft: Draft, kind: Kind, id: ProfileId) {
 
   const summaryLabel = kind === 'report' ? profile.documents?.summaryLabel : undefined;
   if (summaryLabel) {
-    if (layout === 'digital') line('STUDIO_META', `출품분과 · 디지털 교수·학습 / 적용교과 · ${draft.inputs.subject.trim()} / 연구대상 · 초등 ${draft.inputs.grade}학년`);
-    if (layout === 'kfta') line('STUDIO_META', `출품 ${isMaterialsContest(id) ? '분야' : '분과'} · ${draft.inputs.subject.trim()} (공식 분류명 확인)`);
+    if (layout === 'digital')
+      line(
+        'STUDIO_META',
+        `출품분과 · 디지털 교수·학습 / 적용교과 · ${draft.inputs.subject.trim()} / 연구대상 · 초등 ${draft.inputs.grade}학년`,
+      );
+    if (layout === 'kfta')
+      line('STUDIO_META', `출품 ${isMaterialsContest(id) ? '분야' : '분과'} · ${draft.inputs.subject.trim()} (공식 분류명 확인)`);
     if (layout === 'kfta') line('STUDIO_NOTICE', '공식 겉표지에 기명 정보 기입');
     if (isMaterialsContest(id)) line('STUDIO_NOTICE', '고유번호 확인 · 작품 사진 삽입');
     line('STUDIO_HEADING', summaryLabel, true);
@@ -51,14 +65,18 @@ export function documentOutline(draft: Draft, kind: Kind, id: ProfileId) {
     // The same items the app shows in the summary editor: the teacher's text or the automatic text.
     for (const [index, item] of (summaryItems(draft, id) ?? []).entries()) {
       line(layout === 'digital' ? 'STUDIO_HEADING' : 'STUDIO_SUBHEAD', `${index + 1}. ${item.heading}`);
-      const parts = item.text.split('\n').map(part => part.trim()).filter(Boolean);
+      const parts = item.text
+        .split('\n')
+        .map(part => part.trim())
+        .filter(Boolean);
       for (const part of parts.length ? parts : ['연구 내용 입력 필요']) line('STUDIO_BODY', part);
     }
   }
   line('STUDIO_TOC_HEADER', '차례', Boolean(summaryLabel));
   sections.forEach((_, index) => line('STUDIO_TOC_LINE', sectionLabel(index)));
   line('STUDIO_TOC_HEADER', profile.review.title);
-  for (const item of profile.review.criteria) line('STUDIO_TOC_LINE', `${item.title}${item.points ? `(${item.points}점)` : ''} · ${item[kind]}`);
+  for (const item of profile.review.criteria)
+    line('STUDIO_TOC_LINE', `${item.title}${item.points ? `(${item.points}점)` : ''} · ${item[kind]}`);
   line('STUDIO_META', profile.review.citation);
   if (profile.exportChecks) {
     line('STUDIO_TOC_HEADER', '본선 제출 준비');
@@ -70,21 +88,42 @@ export function documentOutline(draft: Draft, kind: Kind, id: ProfileId) {
     if (index === 0 && layout === 'digital') line('STUDIO_TITLE', title, true);
     line('STUDIO_HEADING', sectionLabel(index), index === 0 && layout !== 'digital');
     if (section.missing) line('STUDIO_NOTICE', '보완 필요', false, false);
-    if (section.edited) line('STUDIO_NOTICE', section.review ? '교사 편집 문안 · 근거가 바뀜, 숫자와 해석 재확인 필요' : '교사 편집 문안 · 근거 직접 확인', false, false);
+    if (section.edited)
+      line(
+        'STUDIO_NOTICE',
+        section.review ? '교사 편집 문안 · 근거가 바뀜, 숫자와 해석 재확인 필요' : '교사 편집 문안 · 근거 직접 확인',
+        false,
+        false,
+      );
     for (const paragraph of section.paragraphs) {
       // A paragraph with line breaks becomes several paragraphs; the preview keeps it whole.
       paragraph.split('\n').forEach((part, i) => line('STUDIO_BODY', part || ' ', false, i === 0 ? paragraph : false));
     }
-    if (section.table && section.tableEdited) line('STUDIO_NOTICE', section.tableReview ? '교사 수정 표 · 근거가 바뀜, 숫자와 차시 재확인 필요' : '교사 수정 표 · 근거 직접 확인', false, false);
+    if (section.table && section.tableEdited)
+      line(
+        'STUDIO_NOTICE',
+        section.tableReview ? '교사 수정 표 · 근거가 바뀜, 숫자와 차시 재확인 필요' : '교사 수정 표 · 근거 직접 확인',
+        false,
+        false,
+      );
     if (section.table) blocks.push({ type: 'table', table: section.table });
     // Photos follow the lesson log of the report, in lesson order.
     if (kind === 'report' && section.id === 'practice') {
-      exportablePhotos(draft.evidence).forEach((photo, index) => blocks.push({ type: 'image', id: photo.id, caption: figureCaption(photo, index + 1, draft.evidence.lessons), ...figureSize(photo) }));
+      exportablePhotos(draft.evidence).forEach((photo, index) =>
+        blocks.push({
+          type: 'image',
+          id: photo.id,
+          caption: figureCaption(photo, index + 1, draft.evidence.lessons),
+          ...figureSize(photo),
+        }),
+      );
     }
     // Charts follow the results table, numbered after the photos.
     if (kind === 'report' && section.id === 'results') {
       const photos = exportablePhotos(draft.evidence).length;
-      reportCharts(draft.evidence, draft.inputs.count).forEach((chart, index) => blocks.push({ type: 'image', id: chart.id, caption: `[그림 ${photos + index + 1}] ${chart.title}`, ...chartSize }));
+      reportCharts(draft.evidence, draft.inputs.count).forEach((chart, index) =>
+        blocks.push({ type: 'image', id: chart.id, caption: `[그림 ${photos + index + 1}] ${chart.title}`, ...chartSize }),
+      );
     }
   });
   return { title, blocks };

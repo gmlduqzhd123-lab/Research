@@ -9,12 +9,12 @@ function serviceWorker(): Plugin {
     name: 'research-service-worker',
     apply: 'build',
     generateBundle(_options, bundle) {
-      const assets = Object.keys(bundle).filter(name => name.startsWith('assets/')).sort();
+      const assets = Object.keys(bundle)
+        .filter(name => name.startsWith('assets/'))
+        .sort();
       const version = createHash('sha256').update(assets.join('|')).digest('hex').slice(0, 10);
       const template = readFileSync(new URL('./scripts/sw-template.js', import.meta.url), 'utf8');
-      const source = template
-        .replace('__VERSION__', version)
-        .replace('__ASSETS__', JSON.stringify(assets.map(name => `./${name}`)));
+      const source = template.replace('__VERSION__', version).replace('__ASSETS__', JSON.stringify(assets.map(name => `./${name}`)));
       this.emitFile({ type: 'asset', fileName: 'sw.js', source });
     },
   };
@@ -33,13 +33,17 @@ function faceDetector(): Plugin {
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         const file = mediapipeFiles.find(name => request.url?.split('?')[0].endsWith(`/vendor/mediapipe/${name}`));
-        if (!file) { next(); return; }
+        if (!file) {
+          next();
+          return;
+        }
         response.setHeader('Content-Type', file.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
         createReadStream(mediapipeSource(file)).pipe(response);
       });
     },
     generateBundle() {
-      for (const file of mediapipeFiles) this.emitFile({ type: 'asset', fileName: `vendor/mediapipe/${file}`, source: readFileSync(mediapipeSource(file)) });
+      for (const file of mediapipeFiles)
+        this.emitFile({ type: 'asset', fileName: `vendor/mediapipe/${file}`, source: readFileSync(mediapipeSource(file)) });
     },
   };
 }
@@ -53,7 +57,13 @@ function connectPolicy(): Plugin {
   return {
     name: 'research-connect-policy',
     apply: 'build',
-    transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: "connect-src 'self' blob: data:" }, injectTo: 'head-prepend' }],
+    transformIndexHtml: () => [
+      {
+        tag: 'meta',
+        attrs: { 'http-equiv': 'Content-Security-Policy', content: "connect-src 'self' blob: data:" },
+        injectTo: 'head-prepend',
+      },
+    ],
   };
 }
 
@@ -66,7 +76,11 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), ...(portable ? [] : [serviceWorker(), faceDetector(), connectPolicy()])],
     build: portable
       ? { outDir: 'dist-portable', rollupOptions: { output: { inlineDynamicImports: true } } }
-      // React changes far less often than the app, so a returning teacher keeps it across app updates.
-      : { rollupOptions: { output: { manualChunks: (id: string) => /node_modules\/(react|react-dom|scheduler)\//.test(id) ? 'react' : undefined } } },
+      : // React changes far less often than the app, so a returning teacher keeps it across app updates.
+        {
+          rollupOptions: {
+            output: { manualChunks: (id: string) => (/node_modules\/(react|react-dom|scheduler)\//.test(id) ? 'react' : undefined) },
+          },
+        },
   };
 });

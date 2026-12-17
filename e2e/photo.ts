@@ -11,7 +11,12 @@ export function withExif(jpeg: Uint8Array, day: string, littleEndian = true): Ui
   const view = new DataView(tiff.buffer);
   const u16 = (at: number, value: number) => view.setUint16(at, value, littleEndian);
   const u32 = (at: number, value: number) => view.setUint32(at, value, littleEndian);
-  const entry = (at: number, tag: number, type: number, count: number, value: number) => { u16(at, tag); u16(at + 2, type); u32(at + 4, count); u32(at + 8, value); };
+  const entry = (at: number, tag: number, type: number, count: number, value: number) => {
+    u16(at, tag);
+    u16(at + 2, type);
+    u32(at + 4, count);
+    u32(at + 8, value);
+  };
   tiff.set(littleEndian ? [0x49, 0x49] : [0x4d, 0x4d], 0);
   u16(2, 42);
   u32(4, 8);

@@ -11,7 +11,10 @@ const storeName = 'photos';
 
 function openPhotos(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    if (!globalThis.indexedDB) { reject(new Error('브라우저 저장소를 사용할 수 없습니다.')); return; }
+    if (!globalThis.indexedDB) {
+      reject(new Error('브라우저 저장소를 사용할 수 없습니다.'));
+      return;
+    }
     const request = indexedDB.open(databaseName, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(storeName);
     request.onsuccess = () => resolve(request.result);
@@ -26,15 +29,23 @@ async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
     return await new Promise<T>((resolve, reject) => {
       const transaction = db.transaction(storeName, mode);
       let result: T;
-      run(transaction.objectStore(storeName), value => { result = value; });
+      run(transaction.objectStore(storeName), value => {
+        result = value;
+      });
       transaction.oncomplete = () => resolve(result);
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error ?? new Error('사진을 저장하지 못했습니다.'));
     });
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
 }
 
-export const putPhoto = (id: string, blob: Blob) => withStore<void>('readwrite', (store, done) => { store.put({ blob, savedAt: Date.now() } satisfies Stored, id); done(); });
+export const putPhoto = (id: string, blob: Blob) =>
+  withStore<void>('readwrite', (store, done) => {
+    store.put({ blob, savedAt: Date.now() } satisfies Stored, id);
+    done();
+  });
 
 export async function getPhotos(ids: readonly string[]): Promise<Map<string, Blob>> {
   if (!ids.length) return new Map();
@@ -43,7 +54,9 @@ export async function getPhotos(ids: readonly string[]): Promise<Map<string, Blo
     done(found);
     for (const id of new Set(ids)) {
       const request = store.get(id);
-      request.onsuccess = () => { if (request.result?.blob instanceof Blob) found.set(id, request.result.blob); };
+      request.onsuccess = () => {
+        if (request.result?.blob instanceof Blob) found.set(id, request.result.blob);
+      };
     }
   });
 }
@@ -60,16 +73,26 @@ export async function prunePhotos(keep: ReadonlySet<string>, now = Date.now()) {
     const request = store.openCursor();
     request.onsuccess = () => {
       const cursor = request.result;
-      if (!cursor) { done(removed); return; }
+      if (!cursor) {
+        done(removed);
+        return;
+      }
       const value = cursor.value as Partial<Stored> | undefined;
-      if (!keep.has(String(cursor.key)) && !(typeof value?.savedAt === 'number' && now - value.savedAt < 24 * 60 * 60 * 1000)) { cursor.delete(); removed += 1; }
+      if (!keep.has(String(cursor.key)) && !(typeof value?.savedAt === 'number' && now - value.savedAt < 24 * 60 * 60 * 1000)) {
+        cursor.delete();
+        removed += 1;
+      }
       cursor.continue();
     };
   });
 }
 
 /** Every photo id a project refers to, in its evidence, its draft and its saved versions. */
-export function photoIds(project: { evidence: { photos?: Photo[] }; draft: { evidence: { photos?: Photo[] } } | null; history: { draft: { evidence: { photos?: Photo[] } } }[] }) {
+export function photoIds(project: {
+  evidence: { photos?: Photo[] };
+  draft: { evidence: { photos?: Photo[] } } | null;
+  history: { draft: { evidence: { photos?: Photo[] } } }[];
+}) {
   const ids = new Set<string>();
   for (const evidence of [project.evidence, project.draft?.evidence, ...project.history.map(item => item.draft.evidence)]) {
     for (const photo of evidence?.photos ?? []) ids.add(photo.id);
@@ -106,7 +129,9 @@ export async function processPhoto(file: File): Promise<ProcessedPhoto> {
 }
 
 export function canvasJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('사진을 저장하지 못했습니다.')), 'image/jpeg', 0.82));
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('사진을 저장하지 못했습니다.'))), 'image/jpeg', 0.82),
+  );
 }
 
 export const maxPhotoBytes = 2_000_000;
@@ -135,7 +160,8 @@ export async function restorePhotoFiles(value: unknown, wanted: ReadonlySet<stri
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 0;
   let stored = 0;
   for (const [id, data] of Object.entries(value as Record<string, unknown>)) {
-    if (!wanted.has(id) || typeof data !== 'string' || !data.startsWith('data:image/jpeg;base64,') || data.length > maxPhotoBytes * 1.4) continue;
+    if (!wanted.has(id) || typeof data !== 'string' || !data.startsWith('data:image/jpeg;base64,') || data.length > maxPhotoBytes * 1.4)
+      continue;
     try {
       const binary = atob(data.slice(data.indexOf(',') + 1));
       const bytes = new Uint8Array(binary.length);
@@ -143,7 +169,9 @@ export async function restorePhotoFiles(value: unknown, wanted: ReadonlySet<stri
       if (bytes[0] !== 0xff || bytes[1] !== 0xd8) continue;
       await putPhoto(id, new Blob([bytes], { type: 'image/jpeg' }));
       stored += 1;
-    } catch { /* A damaged image is skipped; the photo then shows as missing. */ }
+    } catch {
+      /* A damaged image is skipped; the photo then shows as missing. */
+    }
   }
   return stored;
 }

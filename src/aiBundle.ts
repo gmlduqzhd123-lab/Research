@@ -1,11 +1,21 @@
-import { aiBase, aiFiles, aiRequestKind, aiReviewer, aiSectionChars, aiSuggestionsKind, type AiRequest, type AiSource, type AiSuggestions } from './aiCheck';
+import {
+  aiBase,
+  aiFiles,
+  aiRequestKind,
+  aiReviewer,
+  aiSectionChars,
+  aiSuggestionsKind,
+  type AiRequest,
+  type AiSource,
+  type AiSuggestions,
+} from './aiCheck';
 import { aiUseStatus, documentLabels, getProfile, type ContestProfile } from './competition';
 import { exportablePhotos } from './photos';
 import { editBasis, replaceDraft, researchTitle, type Draft, type Kind, type Project, type Section } from './research';
 import { reviewLimit, type PeerReview } from './review';
 import { aiTarget, logAi, type AiLogEntry } from './submission';
 
-const official = (type?: string) => type === 'reference' ? 'reference' as const : 'official' as const;
+const official = (type?: string) => (type === 'reference' ? ('reference' as const) : ('official' as const));
 
 /**
  * What goes to Claude: the research inputs, the evidence the draft was made from, the draft itself and
@@ -19,22 +29,54 @@ export function makeAiRequest(project: Project, profile: ContestProfile, id: str
   const photos = exportablePhotos(draft.evidence).map((photo, index) => {
     const lesson = lessons.find(item => item.id === photo.lessonId);
     return {
-      id: photo.id, file: `photos/photo-${index + 1}.jpg`, lessonId: photo.lessonId,
-      lesson: lesson ? [lesson.planned || '계획 외 활동', lesson.date].filter(Boolean).join(' · ') : '', caption: photo.caption, takenAt: photo.takenAt,
+      id: photo.id,
+      file: `photos/photo-${index + 1}.jpg`,
+      lessonId: photo.lessonId,
+      lesson: lesson ? [lesson.planned || '계획 외 활동', lesson.date].filter(Boolean).join(' · ') : '',
+      caption: photo.caption,
+      takenAt: photo.takenAt,
     };
   });
-  const section = (item: Section) => ({ id: item.id, title: item.title, paragraphs: item.paragraphs, ...(item.table ? { table: item.table } : {}), edited: Boolean(item.edited), base: aiBase(item) });
+  const section = (item: Section) => ({
+    id: item.id,
+    title: item.title,
+    paragraphs: item.paragraphs,
+    ...(item.table ? { table: item.table } : {}),
+    edited: Boolean(item.edited),
+    base: aiBase(item),
+  });
   const documents = profile.documents;
   return {
-    kind: aiRequestKind, version: 1, id, createdAt, profileId: profile.id,
+    kind: aiRequestKind,
+    version: 1,
+    id,
+    createdAt,
+    profileId: profile.id,
     contest: {
-      title: profile.title, edition: profile.edition, track: profile.track, labels: documentLabels(profile),
+      title: profile.title,
+      edition: profile.edition,
+      track: profile.track,
+      labels: documentLabels(profile),
       ...(profile.pageLimit ? { pageLimit: { ...profile.pageLimit } } : {}),
       aiUse: (({ confirmed, text, basis }) => ({ confirmed, text, basis }))(aiUseStatus(profile)),
       criteriaSource: profile.review.citation,
-      criteria: profile.review.criteria.map(item => ({ title: item.title, ...(item.points ? { points: item.points } : {}), plan: item.plan, report: item.report })),
+      criteria: profile.review.criteria.map(item => ({
+        title: item.title,
+        ...(item.points ? { points: item.points } : {}),
+        plan: item.plan,
+        report: item.report,
+      })),
       requirements: (profile.requirements ?? []).map(item => ({ label: item.label, detail: item.detail })),
-      ...(documents ? { guides: { design: documents.designGuide, action: documents.actionGuide, evidence: documents.evidenceGuide, notes: documents.notes } } : {}),
+      ...(documents
+        ? {
+            guides: {
+              design: documents.designGuide,
+              action: documents.actionGuide,
+              evidence: documents.evidenceGuide,
+              notes: documents.notes,
+            },
+          }
+        : {}),
       sources: profile.sources.map(item => ({ title: item.title, url: item.url, type: official((item as { type?: string }).type) })),
     },
     inputs: draft.inputs,
@@ -46,12 +88,29 @@ export function makeAiRequest(project: Project, profile: ContestProfile, id: str
 /** The open project as a source to check suggestions against; numbers may come from any of its text. */
 export function sourceFromProject(project: Project, profile: ContestProfile, requestId?: string): AiSource {
   const draft = project.draft!;
-  const section = (item: Section) => ({ id: item.id, title: item.title, paragraphs: item.paragraphs, ...(item.table ? { table: item.table } : {}), edited: Boolean(item.edited), base: aiBase(item) });
+  const section = (item: Section) => ({
+    id: item.id,
+    title: item.title,
+    paragraphs: item.paragraphs,
+    ...(item.table ? { table: item.table } : {}),
+    edited: Boolean(item.edited),
+    base: aiBase(item),
+  });
   return {
-    ...(requestId ? { requestId } : {}), profileId: project.profileId, labels: documentLabels(profile),
+    ...(requestId ? { requestId } : {}),
+    profileId: project.profileId,
+    labels: documentLabels(profile),
     documents: { plan: draft.plan.map(section), report: draft.report.map(section) },
     photos: (draft.evidence.photos ?? []).map(photo => ({ id: photo.id, caption: photo.caption })),
-    facts: JSON.stringify([draft.inputs, draft.evidence, draft.plan, draft.report, project.inputs, project.evidence, profile.pageLimit ?? null]),
+    facts: JSON.stringify([
+      draft.inputs,
+      draft.evidence,
+      draft.plan,
+      draft.report,
+      project.inputs,
+      project.evidence,
+      profile.pageLimit ?? null,
+    ]),
   };
 }
 
@@ -69,7 +128,13 @@ export const sectionKey = (kind: Kind, id: string) => `${kind}:${id}`;
  * teacher checks them, the draft before goes to the version history, photo captions change in the
  * evidence and the draft alike, and notes join the section comments like a colleague's review.
  */
-export function applyAiSuggestions(project: Project, suggestions: AiSuggestions, choice: AiChoice, reviewId: string, receivedAt = new Date().toISOString()) {
+export function applyAiSuggestions(
+  project: Project,
+  suggestions: AiSuggestions,
+  choice: AiChoice,
+  reviewId: string,
+  receivedAt = new Date().toISOString(),
+) {
   if (!project.draft) throw new Error('초안을 만든 뒤 AI 제안을 불러올 수 있습니다.');
   let draft: Draft = project.draft;
   const taken = { sections: 0, captions: 0, notes: 0 };
@@ -79,27 +144,52 @@ export function applyAiSuggestions(project: Project, suggestions: AiSuggestions,
     if (!choice.sections.has(sectionKey(suggestion.kind, suggestion.id))) continue;
     const kind = suggestion.kind;
     const before = draft;
-    draft = { ...draft, [kind]: draft[kind].map(item => item.id !== suggestion.id ? item : {
-      ...item, paragraphs: suggestion.paragraphs, edited: true, ai: true,
-      basis: item.edited ? item.basis : editBasis(before, kind, item, project.profileId),
-    }) };
+    draft = {
+      ...draft,
+      [kind]: draft[kind].map(item =>
+        item.id !== suggestion.id
+          ? item
+          : {
+              ...item,
+              paragraphs: suggestion.paragraphs,
+              edited: true,
+              ai: true,
+              basis: item.edited ? item.basis : editBasis(before, kind, item, project.profileId),
+            },
+      ),
+    };
     if (draft !== before) {
       taken.sections += 1;
       log.push({ action: 'applied', target: aiTarget(labels, kind, draft[kind].find(item => item.id === suggestion.id)!.title) });
     }
   }
-  const captions = new Map(suggestions.captions.filter(item => choice.captions.has(item.photoId)).map(item => [item.photoId, item.caption]));
-  const recaption = <T extends { photos?: Project['evidence']['photos'] }>(evidence: T): T => evidence.photos?.some(photo => captions.has(photo.id))
-    ? { ...evidence, photos: evidence.photos.map(photo => captions.has(photo.id) ? { ...photo, caption: captions.get(photo.id)! } : photo) } : evidence;
+  const captions = new Map(
+    suggestions.captions.filter(item => choice.captions.has(item.photoId)).map(item => [item.photoId, item.caption]),
+  );
+  const recaption = <T extends { photos?: Project['evidence']['photos'] }>(evidence: T): T =>
+    evidence.photos?.some(photo => captions.has(photo.id))
+      ? {
+          ...evidence,
+          photos: evidence.photos.map(photo => (captions.has(photo.id) ? { ...photo, caption: captions.get(photo.id)! } : photo)),
+        }
+      : evidence;
   taken.captions = (project.evidence.photos ?? []).filter(photo => captions.has(photo.id)).length;
   draft = { ...draft, evidence: recaption(draft.evidence) };
   let next: Project = { ...replaceDraft(project, draft, aiHistoryReason, receivedAt), evidence: recaption(project.evidence) };
   const notes = suggestions.notes.filter(note => draft[note.kind].some(item => item.id === note.sectionId));
   if (choice.notes && notes.length) {
     const reviews = next.reviews ?? [];
-    if (!reviews.some(item => item.requestId === suggestions.requestId && item.reviewer === aiReviewer && item.createdAt === suggestions.createdAt)) {
+    if (
+      !reviews.some(
+        item => item.requestId === suggestions.requestId && item.reviewer === aiReviewer && item.createdAt === suggestions.createdAt,
+      )
+    ) {
       const review: PeerReview = {
-        id: reviewId, requestId: suggestions.requestId, reviewer: aiReviewer, createdAt: suggestions.createdAt, receivedAt,
+        id: reviewId,
+        requestId: suggestions.requestId,
+        reviewer: aiReviewer,
+        createdAt: suggestions.createdAt,
+        receivedAt,
         comments: notes.map(note => ({ kind: note.kind, sectionId: note.sectionId, text: note.text, resolved: false })),
       };
       next = { ...next, reviews: [review, ...reviews].slice(0, reviewLimit) };
@@ -134,8 +224,11 @@ export function sectionBeforeAi(project: Pick<Project, 'history'>, kind: Kind, i
 export function discardAiSection(current: Section, before: Section): Section {
   const { ai: _ai, basis: _basis, ...rest } = current;
   return {
-    ...rest, paragraphs: before.paragraphs, edited: before.edited,
-    ...(before.basis !== undefined ? { basis: before.basis } : {}), ...(before.ai ? { ai: true } : {}),
+    ...rest,
+    paragraphs: before.paragraphs,
+    edited: before.edited,
+    ...(before.basis !== undefined ? { basis: before.basis } : {}),
+    ...(before.ai ? { ai: true } : {}),
   };
 }
 
@@ -162,7 +255,10 @@ export function aiGuide(request: AiRequest, options: { checker: boolean; photos:
   const chat = Boolean(options.chat);
   const { contest } = request;
   const labels = contest.labels;
-  const chapters = (kind: Kind) => request.documents[kind].map((item, index) => `  - \`${item.id}\` ${index + 1}. ${item.title}${item.edited ? ' (선생님이 직접 고친 절)' : ''}`).join('\n');
+  const chapters = (kind: Kind) =>
+    request.documents[kind]
+      .map((item, index) => `  - \`${item.id}\` ${index + 1}. ${item.title}${item.edited ? ' (선생님이 직접 고친 절)' : ''}`)
+      .join('\n');
   const limit = contest.pageLimit ? `- 분량: ${labels[contest.pageLimit.kind]} ${contest.pageLimit.basis}` : '';
   const files = chat
     ? `## 자료
@@ -176,9 +272,13 @@ ${options.photos ? `- \`photos/\`: 선생님이 얼굴을 가리고 확인한 �
 `;
   return `# 연구대회 작업실 · ${chat ? 'Claude 채팅 요청' : 'AI 작업 폴더'}
 
-${chat ? `‘연구대회 작업실’ 앱이 만든 요청입니다. 선생님의 **${contest.title}(${contest.edition})** ${labels.plan}·${labels.report} 초안을 함께 다듬습니다.
-앱은 답에 담긴 제안 JSON 하나만 읽습니다.` : `이 폴더는 ‘연구대회 작업실’ 앱이 만든 AI 작업 폴더입니다. 선생님의 **${contest.title}(${contest.edition})** ${labels.plan}·${labels.report} 초안을 함께 다듬습니다.
-앱은 이 폴더의 \`${aiFiles.suggestions}\`만 읽습니다. 다른 파일은 고치지 마세요.`}
+${
+  chat
+    ? `‘연구대회 작업실’ 앱이 만든 요청입니다. 선생님의 **${contest.title}(${contest.edition})** ${labels.plan}·${labels.report} 초안을 함께 다듬습니다.
+앱은 답에 담긴 제안 JSON 하나만 읽습니다.`
+    : `이 폴더는 ‘연구대회 작업실’ 앱이 만든 AI 작업 폴더입니다. 선생님의 **${contest.title}(${contest.edition})** ${labels.plan}·${labels.report} 초안을 함께 다듬습니다.
+앱은 이 폴더의 \`${aiFiles.suggestions}\`만 읽습니다. 다른 파일은 고치지 마세요.`
+}
 
 ${files}
 ## 선생님과 할 수 있는 일
@@ -231,12 +331,16 @@ ${chapters('report')}
 - 쓰지 않는 항목은 빈 배열로 두세요. 바꾸지 않는 절은 넣지 마세요.
 - paragraphs는 그 절의 **전체** 본문입니다. 고친 문단만 넣으면 나머지 문단이 사라집니다.
 
-${chat ? `## 답하는 방법
+${
+  chat
+    ? `## 답하는 방법
 1. 무엇을 고쳤는지 짧게 설명하고, 제안 전체를 \`\`\`json 코드 블록 **하나**에 담아 답하세요. 파일을 만들 수 있는 환경이면 \`${aiFiles.suggestions}\` 파일로도 주세요.
 2. 선생님께 이렇게 안내하세요: “코드 블록을 복사해 앱의 ‘점검·출력’ 단계 → ‘Claude와 함께 다듬기’ → ‘Claude 채팅으로 하기’의 답 칸에 붙여넣고 ‘답 읽기’를 누르세요. 반영한 절은 직접 읽고 ‘확인 완료’를 눌러야 내려받을 수 있습니다.”
-` : `## 저장한 뒤
+`
+    : `## 저장한 뒤
 ${options.checker ? `1. \`node ${aiFiles.checker}\`를 실행해 검사하세요. 오류를 모두 고치고, 경고는 읽고 필요하면 고친 뒤 다시 검사하세요. Node.js가 없으면 이 단계는 건너뜁니다.\n2.` : '1.'} 선생님께 이렇게 안내하세요: “앱의 ‘점검·출력’ 단계 → ‘Claude와 함께 다듬기’ → ‘AI 제안 불러오기’를 누르고, 반영할 항목을 골라 주세요. 반영한 절은 직접 읽고 ‘확인 완료’를 눌러야 내려받을 수 있습니다.”
-`}`;
+`
+}`;
 }
 
 /** The whole chat request: the guide, then the request as a JSON block the chat can read. */
@@ -263,7 +367,9 @@ export function aiReadme(request: AiRequest, checker: boolean) {
     '3. 반영할 항목을 고르고, 반영한 절을 직접 읽은 뒤 ‘확인 완료’를 누르면 내려받을 수 있습니다.',
     '',
     '이 폴더의 내용은 Claude에서 열면 Anthropic 서버에서 처리됩니다. 학생 이름·학교명이 없는지 앱의 식별 정보 점검으로 먼저 확인했습니다.',
-    checker ? 'tools 폴더의 검사 도구는 Node.js가 있을 때 Claude가 실행합니다. Claude 데스크톱 앱 채팅에 연결하는 방법은 앱 저장소의 docs/claude.md를 보세요.' : '',
+    checker
+      ? 'tools 폴더의 검사 도구는 Node.js가 있을 때 Claude가 실행합니다. Claude 데스크톱 앱 채팅에 연결하는 방법은 앱 저장소의 docs/claude.md를 보세요.'
+      : '',
     `만든 시각: ${request.createdAt}`,
   ]);
 }
@@ -273,19 +379,25 @@ export function aiReadme(request: AiRequest, checker: boolean) {
  * without asking each time. Everything else still asks.
  */
 export function aiSettings(checker: boolean) {
-  return JSON.stringify({
-    permissions: {
-      allow: [
-        // Edit rules cover every file-writing tool.
-        `Edit(${aiFiles.suggestions})`,
-        ...(checker ? [`Bash(node ${aiFiles.checker})`] : []),
-      ],
+  return JSON.stringify(
+    {
+      permissions: {
+        allow: [
+          // Edit rules cover every file-writing tool.
+          `Edit(${aiFiles.suggestions})`,
+          ...(checker ? [`Bash(node ${aiFiles.checker})`] : []),
+        ],
+      },
     },
-  }, null, 2);
+    null,
+    2,
+  );
 }
 
 /** Document label and section title for each AI section still waiting for the teacher. */
 export function aiPendingLabels(draft: Draft, profile: ContestProfile) {
   const labels = documentLabels(profile);
-  return (['plan', 'report'] as const).flatMap(kind => draft[kind].filter(item => item.ai).map(item => ({ kind, id: item.id, label: `${labels[kind]} · ${item.title}` })));
+  return (['plan', 'report'] as const).flatMap(kind =>
+    draft[kind].filter(item => item.ai).map(item => ({ kind, id: item.id, label: `${labels[kind]} · ${item.title}` })),
+  );
 }

@@ -9,7 +9,7 @@ import { documentOutline } from './documentOutline';
 const paragraphNs = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
 const coreNs = 'http://www.hancom.co.kr/hwpml/2011/core';
 /** HWPUNIT is 1/7200 inch. */
-const hwpUnit = (mm: number) => Math.round(mm * 7200 / 25.4);
+const hwpUnit = (mm: number) => Math.round((mm * 7200) / 25.4);
 const mimeType = 'application/hwp+zip';
 
 function xml(text: string): XMLDocument {
@@ -19,30 +19,40 @@ function xml(text: string): XMLDocument {
 }
 
 const elements = (parent: Element | XMLDocument, tag: string) => [...parent.getElementsByTagNameNS(paragraphNs, tag)];
+// XML 1.0 forbids these control characters, so they are stripped on purpose.
+// eslint-disable-next-line no-control-regex
 const allowedXmlText = (text: string) => text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '');
 const textIn = (paragraph: Element, marker: string) => elements(paragraph, 't').find(node => node.textContent === marker);
 
 /** An inline picture as Hangul writes it: placed like a character, so it sits centred in its paragraph. */
 function pictureXml(pictureId: number, binaryId: string, widthMm: number, heightMm: number, description: string) {
-  const w = hwpUnit(widthMm), h = hwpUnit(heightMm);
+  const w = hwpUnit(widthMm),
+    h = hwpUnit(heightMm);
   const escaped = description.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  return `<hp:pic xmlns:hp="${paragraphNs}" xmlns:hc="${coreNs}" id="${pictureId}" zOrder="${pictureId % 100000}" numberingType="PICTURE" textWrap="SQUARE" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="${pictureId}" reverse="0">`
-    + `<hp:offset x="0" y="0"/><hp:orgSz width="${w}" height="${h}"/><hp:curSz width="${w}" height="${h}"/><hp:flip horizontal="0" vertical="0"/>`
-    + `<hp:rotationInfo angle="0" centerX="${Math.round(w / 2)}" centerY="${Math.round(h / 2)}" rotateimage="1"/>`
-    + '<hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>'
-    + `<hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="${w}" y="0"/><hc:pt2 x="${w}" y="${h}"/><hc:pt3 x="0" y="${h}"/></hp:imgRect>`
-    + `<hp:imgClip left="0" right="${w}" top="0" bottom="${h}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="${w}" dimheight="${h}"/>`
-    + `<hc:img binaryItemIDRef="${binaryId}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/><hp:effects/>`
-    + `<hp:sz width="${w}" widthRelTo="ABSOLUTE" height="${h}" heightRelTo="ABSOLUTE" protect="0"/>`
-    + '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>'
-    + `<hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:shapeComment>${escaped}</hp:shapeComment></hp:pic>`;
+  return (
+    `<hp:pic xmlns:hp="${paragraphNs}" xmlns:hc="${coreNs}" id="${pictureId}" zOrder="${pictureId % 100000}" numberingType="PICTURE" textWrap="SQUARE" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="${pictureId}" reverse="0">` +
+    `<hp:offset x="0" y="0"/><hp:orgSz width="${w}" height="${h}"/><hp:curSz width="${w}" height="${h}"/><hp:flip horizontal="0" vertical="0"/>` +
+    `<hp:rotationInfo angle="0" centerX="${Math.round(w / 2)}" centerY="${Math.round(h / 2)}" rotateimage="1"/>` +
+    '<hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>' +
+    `<hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="${w}" y="0"/><hc:pt2 x="${w}" y="${h}"/><hc:pt3 x="0" y="${h}"/></hp:imgRect>` +
+    `<hp:imgClip left="0" right="${w}" top="0" bottom="${h}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="${w}" dimheight="${h}"/>` +
+    `<hc:img binaryItemIDRef="${binaryId}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/><hp:effects/>` +
+    `<hp:sz width="${w}" widthRelTo="ABSOLUTE" height="${h}" heightRelTo="ABSOLUTE" protect="0"/>` +
+    '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="CENTER" vertOffset="0" horzOffset="0"/>' +
+    `<hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:shapeComment>${escaped}</hp:shapeComment></hp:pic>`
+  );
 }
 
 /**
  * The plan or report as an HWPX file on the contest's form. `images` holds the JPEG data of the
  * report's photos by photo id; a photo without data keeps its caption with a note.
  */
-export async function makeHwpx(draft: Draft, kind: Kind, id: ProfileId = defaultProfile.id, images: ReadonlyMap<string, Uint8Array> = new Map()): Promise<Blob> {
+export async function makeHwpx(
+  draft: Draft,
+  kind: Kind,
+  id: ProfileId = defaultProfile.id,
+  images: ReadonlyMap<string, Uint8Array> = new Map(),
+): Promise<Blob> {
   const profile = getProfile(id);
   const reportLayout = kind === 'report' ? profile.layout : undefined;
   const form = { digital: digitalTemplate, kfta: kftaTemplate }[reportLayout ?? 'digital'];
@@ -166,8 +176,13 @@ export async function makeHwpx(draft: Draft, kind: Kind, id: ProfileId = default
     // The form's document properties held placeholder text; nothing about the teacher or school goes in them.
     const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const properties: Record<string, string> = {
-      creator: '', keyword: '', subject: `${profile.title} ${documentLabels(profile)[kind]}`, description: '연구대회 작업실에서 만든 검토용 초안',
-      CreatedDate: now, ModifiedDate: now, date: now,
+      creator: '',
+      keyword: '',
+      subject: `${profile.title} ${documentLabels(profile)[kind]}`,
+      description: '연구대회 작업실에서 만든 검토용 초안',
+      CreatedDate: now,
+      ModifiedDate: now,
+      date: now,
     };
     for (const node of [...metaDoc.getElementsByTagName('*')].filter(item => item.localName === 'meta')) {
       const name = node.getAttribute('name') ?? '';

@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ProfileId } from './competition';
 import type { Project } from './research';
-import { loadProject, projectChannelName, requestPersistentStorage, saveProject, StorageConflict, storagePersisted, type ProjectSaved } from './storage';
+import {
+  loadProject,
+  projectChannelName,
+  requestPersistentStorage,
+  saveProject,
+  StorageConflict,
+  storagePersisted,
+  type ProjectSaved,
+} from './storage';
 
 export type SaveIssue = '' | 'unavailable' | 'conflict' | 'failed';
 
@@ -26,23 +34,32 @@ export function useProjectStore(profileId: ProfileId, slot: string, initial: Pro
 
   useEffect(() => {
     let active = true;
-    loadProject(profileId, slot).then(snapshot => {
-      if (!active) return;
-      if (snapshot) {
-        revision.current = snapshot.revision;
-        loaded.current = snapshot.project;
-        latestQueued.current = snapshot.project;
-        setProject(snapshot.project);
-      }
-      setSaveLabel(snapshot ? '저장됨' : '이 브라우저에 저장');
-    }).catch(() => {
-      if (!active) return;
-      blocked.current = true;
-      setSaveLabel('백업 필요');
-      setSaveIssue('unavailable');
-    }).finally(() => { if (active) setReady(true); });
-    storagePersisted().then(value => { if (active) setPersisted(value); });
-    return () => { active = false; };
+    loadProject(profileId, slot)
+      .then(snapshot => {
+        if (!active) return;
+        if (snapshot) {
+          revision.current = snapshot.revision;
+          loaded.current = snapshot.project;
+          latestQueued.current = snapshot.project;
+          setProject(snapshot.project);
+        }
+        setSaveLabel(snapshot ? '저장됨' : '이 브라우저에 저장');
+      })
+      .catch(() => {
+        if (!active) return;
+        blocked.current = true;
+        setSaveLabel('백업 필요');
+        setSaveIssue('unavailable');
+      })
+      .finally(() => {
+        if (active) setReady(true);
+      });
+    storagePersisted().then(value => {
+      if (active) setPersisted(value);
+    });
+    return () => {
+      active = false;
+    };
   }, [profileId, slot]);
 
   useEffect(() => {
@@ -51,9 +68,13 @@ export function useProjectStore(profileId: ProfileId, slot: string, initial: Pro
     channel.current = current;
     current.onmessage = (event: MessageEvent<ProjectSaved>) => {
       const message = event.data;
-      if (message?.type === 'saved' && message.profileId === profileId && message.slot === slot && message.revision > revision.current) setExternalUpdate(true);
+      if (message?.type === 'saved' && message.profileId === profileId && message.slot === slot && message.revision > revision.current)
+        setExternalUpdate(true);
     };
-    return () => { current.close(); channel.current = null; };
+    return () => {
+      current.close();
+      channel.current = null;
+    };
   }, [profileId, slot]);
 
   useEffect(() => {
@@ -105,7 +126,9 @@ export function useProjectStore(profileId: ProfileId, slot: string, initial: Pro
   const flush = () => queue.current;
 
   /** Stops saving this project, e.g. right before its record is deleted. */
-  const stop = () => { blocked.current = true; };
+  const stop = () => {
+    blocked.current = true;
+  };
 
   return { project, setProject, ready, saveLabel, saveIssue, externalUpdate, persisted, reloadSaved, hasUnsaved, flush, stop };
 }

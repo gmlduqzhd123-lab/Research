@@ -5,13 +5,14 @@ import { planPhrases, type Reference, type Research } from './research';
 export type PlanLine = { text: string; cells?: string[] };
 
 const entities: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
-const decode = (text: string) => text.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, name: string) => {
-  if (name[0] === '#') {
-    const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-    return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
-  }
-  return entities[name] ?? whole;
-});
+const decode = (text: string) =>
+  text.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, name: string) => {
+    if (name[0] === '#') {
+      const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    }
+    return entities[name] ?? whole;
+  });
 const squeeze = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 const vocabulary = {
@@ -36,28 +37,54 @@ export function documentLines(xml: string, format: 'hwpx' | 'docx'): PlanLine[] 
     const text = squeeze(paragraph);
     paragraph = '';
     if (!text) return;
-    if (cell && tables > 0) cell.push(text); else lines.push({ text });
+    if (cell && tables > 0) cell.push(text);
+    else lines.push({ text });
   };
   for (const match of xml.matchAll(/<(\/?)(?:[\w-]+:)?([\w-]+)[^>]*?(\/?)>|([^<]+)/g)) {
     const [, closing, name, selfClosing, content] = match;
-    if (content !== undefined) { if (inText && !skip) paragraph += decode(content); continue; }
-    if (words.skip.includes(name)) { if (!selfClosing) skip += closing ? -1 : 1; continue; }
+    if (content !== undefined) {
+      if (inText && !skip) paragraph += decode(content);
+      continue;
+    }
+    if (words.skip.includes(name)) {
+      if (!selfClosing) skip += closing ? -1 : 1;
+      continue;
+    }
     if (skip) continue;
-    if (name === words.text) { inText = !closing && !selfClosing; continue; }
-    if (words.breaks.includes(name)) { paragraph += ' '; continue; }
-    if (name === words.paragraph && closing) { flush(); continue; }
+    if (name === words.text) {
+      inText = !closing && !selfClosing;
+      continue;
+    }
+    if (words.breaks.includes(name)) {
+      paragraph += ' ';
+      continue;
+    }
+    if (name === words.paragraph && closing) {
+      flush();
+      continue;
+    }
     if (name === words.table) {
-      if (!closing) { flush(); tables += 1; } else tables = Math.max(0, tables - 1);
+      if (!closing) {
+        flush();
+        tables += 1;
+      } else tables = Math.max(0, tables - 1);
       continue;
     }
     // Rows and cells of a nested table belong to the outer cell.
     if (tables !== 1) continue;
     if (name === words.row) {
       if (!closing) row = [];
-      else if (row) { if (row.some(Boolean)) lines.push({ text: row.filter(Boolean).join(' | '), cells: row }); row = null; }
+      else if (row) {
+        if (row.some(Boolean)) lines.push({ text: row.filter(Boolean).join(' | '), cells: row });
+        row = null;
+      }
     } else if (name === words.cell) {
       if (!closing) cell = [];
-      else if (cell) { flush(); row?.push(squeeze(cell.join(' '))); cell = null; }
+      else if (cell) {
+        flush();
+        row?.push(squeeze(cell.join(' ')));
+        cell = null;
+      }
     }
   }
   flush();
@@ -66,13 +93,19 @@ export function documentLines(xml: string, format: 'hwpx' | 'docx'): PlanLine[] 
 
 /** Pasted text, one paragraph a line; tab-separated lines (copied from a table) keep their cells. */
 export function textLines(text: string): PlanLine[] {
-  return text.split(/\r?\n/).map(line => {
-    const cells = line.split('\t').map(squeeze);
-    return cells.length > 1 && cells.filter(Boolean).length > 1 ? { text: cells.filter(Boolean).join(' | '), cells } : { text: squeeze(line) };
-  }).filter(line => line.text);
+  return text
+    .split(/\r?\n/)
+    .map(line => {
+      const cells = line.split('\t').map(squeeze);
+      return cells.length > 1 && cells.filter(Boolean).length > 1
+        ? { text: cells.filter(Boolean).join(' | '), cells }
+        : { text: squeeze(line) };
+    })
+    .filter(line => line.text);
 }
 
-export type PlanField = 'title' | 'subject' | 'grade' | 'count' | 'unit' | 'period' | 'baseline' | 'goal' | 'method' | 'standards' | 'terms';
+export type PlanField =
+  'title' | 'subject' | 'grade' | 'count' | 'unit' | 'period' | 'baseline' | 'goal' | 'method' | 'standards' | 'terms';
 export type PlanFinding = { key: PlanField; value: string; source: string };
 export type PlanReading = { findings: PlanFinding[]; references: { items: Omit<Reference, 'id'>[]; source: string } | null; lines: number };
 
@@ -108,12 +141,14 @@ const labelValue = (lines: readonly PlanLine[], label: RegExp): { value: string;
     if (line.cells) {
       for (let i = 0; i + 1 < line.cells.length; i += 1) {
         const name = line.cells[i].replace(/\s/g, '');
-        if (name.length <= 12 && label.test(name) && squeeze(line.cells[i + 1])) return { value: squeeze(line.cells[i + 1]), source: `표의 ‘${squeeze(line.cells[i])}’ 칸` };
+        if (name.length <= 12 && label.test(name) && squeeze(line.cells[i + 1]))
+          return { value: squeeze(line.cells[i + 1]), source: `표의 ‘${squeeze(line.cells[i])}’ 칸` };
       }
       continue;
     }
     const match = /^[\s○●□■◦·•▪-]*([^:：]{1,14})\s*[:：]\s*(.+)$/.exec(line.text);
-    if (match && label.test(match[1].replace(/\s/g, ''))) return { value: squeeze(match[2]), source: `${index + 1}번째 줄 ‘${squeeze(match[1])}’` };
+    if (match && label.test(match[1].replace(/\s/g, '')))
+      return { value: squeeze(match[2]), source: `${index + 1}번째 줄 ‘${squeeze(match[1])}’` };
   }
   return null;
 };
@@ -127,7 +162,20 @@ function parseReference(line: string): Omit<Reference, 'id'> {
   if (!match) return { author: '', year: '', title: text.slice(0, 300), source: '', note: '' };
   const [, author, year, rest] = match;
   const end = rest.search(/[.。]\s/);
-  return { author: author.slice(0, 120), year: year.slice(0, 10), title: (end > 0 ? rest.slice(0, end) : rest).replace(/[.。]$/, '').slice(0, 300), source: end > 0 ? rest.slice(end + 1).trim().replace(/[.。]$/, '').slice(0, 300) : '', note: '' };
+  return {
+    author: author.slice(0, 120),
+    year: year.slice(0, 10),
+    title: (end > 0 ? rest.slice(0, end) : rest).replace(/[.。]$/, '').slice(0, 300),
+    source:
+      end > 0
+        ? rest
+            .slice(end + 1)
+            .trim()
+            .replace(/[.。]$/, '')
+            .slice(0, 300)
+        : '',
+    note: '',
+  };
 }
 
 /**
@@ -137,7 +185,9 @@ function parseReference(line: string): Omit<Reference, 'id'> {
  */
 export function readPlan(lines: readonly PlanLine[]): PlanReading {
   const findings: PlanFinding[] = [];
-  const add = (key: PlanField, value: string, source: string) => { if (value.trim() && !findings.some(item => item.key === key)) findings.push({ key, value: value.trim(), source }); };
+  const add = (key: PlanField, value: string, source: string) => {
+    if (value.trim() && !findings.some(item => item.key === key)) findings.push({ key, value: value.trim(), source });
+  };
 
   // Sections by heading. A chapter heading with no known topic ends the section before it.
   const bodies = new Map<Topic, { heading: string; lines: string[] }>();
@@ -146,12 +196,15 @@ export function readPlan(lines: readonly PlanLine[]): PlanReading {
   for (const line of lines) {
     const top = topLevel.exec(line.text);
     const sub = subLevel.exec(line.text);
-    const heading = line.cells ? null : top?.[1] ?? sub?.[1] ?? (bare.test(line.text.replace(/\s+/g, ' ')) ? line.text : null);
+    const heading = line.cells ? null : (top?.[1] ?? sub?.[1] ?? (bare.test(line.text.replace(/\s+/g, ' ')) ? line.text : null));
     const topic = heading ? topicOf(heading) : undefined;
     if (heading && (topic || top)) {
       const chosen = topic ?? 'other';
       // A heading on the topic of the section it is in continues that section.
-      if (current && chosen === current.topic) { current.lines.push(line.text); continue; }
+      if (current && chosen === current.topic) {
+        current.lines.push(line.text);
+        continue;
+      }
       current = { topic: chosen, heading: squeeze(heading), lines: [] };
       // The contents page names the same headings with nothing under them; the body's section wins.
       if (!bodies.get(chosen)?.lines.length) bodies.set(chosen, current);
@@ -161,20 +214,33 @@ export function readPlan(lines: readonly PlanLine[]): PlanReading {
   }
   const body = (topic: Topic) => {
     const section = bodies.get(topic);
-    const text = section?.lines.filter(item => !item.startsWith('\t')).map(item => item.replace(subLevel, '$1')).join('\n').trim();
-    return section && text ? { text, source: `‘${section.heading}’ 아래 ${section.lines.filter(item => !item.startsWith('\t')).length}문단` } : null;
+    const text = section?.lines
+      .filter(item => !item.startsWith('\t'))
+      .map(item => item.replace(subLevel, '$1'))
+      .join('\n')
+      .trim();
+    return section && text
+      ? { text, source: `‘${section.heading}’ 아래 ${section.lines.filter(item => !item.startsWith('\t')).length}문단` }
+      : null;
   };
 
   const title = labelValue(lines, /^(?:연구)?(?:주제|주제명|과제명|연구명|제목|연구제목)$/);
   if (title) add('title', clip(title.value, 120), title.source);
   else {
     // The title is usually the first plain line of the cover after the document name.
-    const plain = (line: PlanLine) => !line.cells && line.text.length >= 8 && line.text.length <= 120 && !romanChapter.test(line.text) && !arabicChapter.test(line.text)
-      && !/[/:：·|]/.test(line.text) && !/(?:계획서|보고서|요약서|설명서|차례|목차|양식)$|^\d|[다요]\.$/.test(line.text);
+    const plain = (line: PlanLine) =>
+      !line.cells &&
+      line.text.length >= 8 &&
+      line.text.length <= 120 &&
+      !romanChapter.test(line.text) &&
+      !arabicChapter.test(line.text) &&
+      !/[/:：·|]/.test(line.text) &&
+      !/(?:계획서|보고서|요약서|설명서|차례|목차|양식)$|^\d|[다요]\.$/.test(line.text);
     const firstHeading = lines.findIndex(line => romanChapter.test(line.text) || arabicChapter.test(line.text) || bare.test(line.text));
     const cover = firstHeading < 0 ? lines : lines.slice(0, firstHeading);
-    const candidate = cover.slice(0, 6).find(plain)
-      ?? cover.slice(0, 15).find(line => plain(line) && /연구|수업|통한|활용|신장|향상|기르기|프로그램/.test(line.text));
+    const candidate =
+      cover.slice(0, 6).find(plain) ??
+      cover.slice(0, 15).find(line => plain(line) && /연구|수업|통한|활용|신장|향상|기르기|프로그램/.test(line.text));
     if (candidate) add('title', candidate.text, `${lines.indexOf(candidate) + 1}번째 줄(제목으로 보이는 줄)`);
   }
 
@@ -186,18 +252,25 @@ export function readPlan(lines: readonly PlanLine[]): PlanReading {
     // A cover line such as “초등 5학년 / 국어 / 24명” names the subject as one of its parts.
     const coverLine = lines.slice(0, 10).find(line => line.text.split(/[/|·]/).some(part => subjectOptions.includes(part.trim())));
     const fromTitle = findings.find(item => item.key === 'title');
-    const subject = coverLine ? coverLine.text.split(/[/|·]/).map(part => part.trim()).find(part => subjectOptions.includes(part)) : fromTitle && findSubject(fromTitle.value);
+    const subject = coverLine
+      ? coverLine.text
+          .split(/[/|·]/)
+          .map(part => part.trim())
+          .find(part => subjectOptions.includes(part))
+      : fromTitle && findSubject(fromTitle.value);
     if (subject) add('subject', subject, coverLine ? `${lines.indexOf(coverLine) + 1}번째 줄` : '연구 제목의 교과명');
   }
 
   const target = labelValue(lines, /^(?:연구)?(?:대상|대상학년|학년|대상학생)$/);
-  const targetLine = target ? { text: target.value, source: target.source } : (() => {
-    const line = lines.find(item => /대상/.test(item.text) && /[1-6]\s*학년/.test(item.text));
-    if (line) return { text: line.text, source: `${lines.indexOf(line) + 1}번째 줄(연구 대상)` };
-    // Otherwise a cover line such as “초등 5학년 / 국어 / 24명”.
-    const cover = lines.slice(0, 10).find(item => /[1-6]\s*학년/.test(item.text) && item.text.length <= 80);
-    return cover ? { text: cover.text, source: `${lines.indexOf(cover) + 1}번째 줄` } : null;
-  })();
+  const targetLine = target
+    ? { text: target.value, source: target.source }
+    : (() => {
+        const line = lines.find(item => /대상/.test(item.text) && /[1-6]\s*학년/.test(item.text));
+        if (line) return { text: line.text, source: `${lines.indexOf(line) + 1}번째 줄(연구 대상)` };
+        // Otherwise a cover line such as “초등 5학년 / 국어 / 24명”.
+        const cover = lines.slice(0, 10).find(item => /[1-6]\s*학년/.test(item.text) && item.text.length <= 80);
+        return cover ? { text: cover.text, source: `${lines.indexOf(cover) + 1}번째 줄` } : null;
+      })();
   if (targetLine) {
     const grade = /([1-6])\s*학년/.exec(targetLine.text);
     if (grade) add('grade', grade[1], targetLine.source);
@@ -219,14 +292,20 @@ export function readPlan(lines: readonly PlanLine[]): PlanReading {
   const terms = body('terms');
   if (terms) add('terms', clip(terms.text, 1000), terms.source);
 
-  const codes = [...new Set(lines.flatMap(line => line.text.match(/\[\d{1,2}[가-힣]{1,4}\d{2}-\d{2}\][^[\n|]{0,160}/g) ?? []).map(squeeze))];
+  const codes = [
+    ...new Set(lines.flatMap(line => line.text.match(/\[\d{1,2}[가-힣]{1,4}\d{2}-\d{2}\][^[\n|]{0,160}/g) ?? []).map(squeeze)),
+  ];
   if (codes.length) add('standards', clip(codes.join('\n'), 600), `본문의 성취기준 코드 ${codes.length}개`);
 
   const referenceSection = bodies.get('references');
-  const referenceLines = referenceSection?.lines.map(item => item.replace(/^\t/, '').replace(/\t/g, ' ')).filter(item => item.trim().length >= 6) ?? [];
-  const references = referenceLines.length ? { items: referenceLines.slice(0, 20).map(parseReference), source: `‘${referenceSection!.heading}’ 아래 ${referenceLines.length}줄` } : null;
+  const referenceLines =
+    referenceSection?.lines.map(item => item.replace(/^\t/, '').replace(/\t/g, ' ')).filter(item => item.trim().length >= 6) ?? [];
+  const references = referenceLines.length
+    ? { items: referenceLines.slice(0, 20).map(parseReference), source: `‘${referenceSection!.heading}’ 아래 ${referenceLines.length}줄` }
+    : null;
   return { findings, references, lines: lines.length };
 }
 
 /** Field values as the research form stores them. */
-export const findingPatch = (findings: readonly PlanFinding[]): Partial<Research> => Object.fromEntries(findings.map(item => [item.key, item.value]));
+export const findingPatch = (findings: readonly PlanFinding[]): Partial<Research> =>
+  Object.fromEntries(findings.map(item => [item.key, item.value]));

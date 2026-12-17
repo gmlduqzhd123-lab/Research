@@ -10,7 +10,8 @@ export async function startContest(page: Page, title: string, edition = '2026') 
   await expect(page.locator('.contest-name strong')).toHaveText(title);
 }
 
-export const contestCard = (page: Page, title: string, edition = '2026') => page.locator('.contest-card', { hasText: title }).filter({ hasText: edition });
+export const contestCard = (page: Page, title: string, edition = '2026') =>
+  page.locator('.contest-card', { hasText: title }).filter({ hasText: edition });
 
 export async function makeExampleDraft(page: Page) {
   await page.getByRole('button', { name: '예시 불러오기' }).click();
@@ -35,7 +36,10 @@ export async function recordEvidence(page: Page) {
   await page.getByLabel('사전 유효 인원').first().fill('24');
   await page.getByLabel('사후 값').first().fill('3.0');
   await page.getByLabel('사후 유효 인원').first().fill('24');
-  await page.getByLabel(/같은 학생을 동일한 지표/).first().check();
+  await page
+    .getByLabel(/같은 학생을 동일한 지표/)
+    .first()
+    .check();
   await page.locator('#apply-evidence').click();
   await expect(page.locator('#evidence-confirmation')).toBeVisible();
 }
@@ -55,7 +59,8 @@ export async function checkHwpxStructure(page: Page, bytes: Buffer, zip: JSZip) 
   expect(bytes.readUInt16LE(8), 'mimetype is stored, not compressed').toBe(0);
   expect(bytes.subarray(30, 30 + bytes.readUInt16LE(26)).toString('latin1'), 'mimetype comes first').toBe('mimetype');
   const text = async (name: string) => (await zip.file(name)?.async('string')) ?? '';
-  const attrs = (source: string, element: string, name: string) => [...source.matchAll(new RegExp(`<(?:\\w+:)?${element}\\b[^>]*?\\s${name}="([^"]*)"`, 'g'))].map(match => match[1]);
+  const attrs = (source: string, element: string, name: string) =>
+    [...source.matchAll(new RegExp(`<(?:\\w+:)?${element}\\b[^>]*?\\s${name}="([^"]*)"`, 'g'))].map(match => match[1]);
   const container = await text('META-INF/container.xml');
   for (const path of attrs(container, 'rootfile', 'full-path')) expect(zip.file(path), `container path ${path}`).not.toBeNull();
   const manifest = await text('Contents/content.hpf');
@@ -66,17 +71,32 @@ export async function checkHwpxStructure(page: Page, bytes: Buffer, zip: JSZip) 
   const section = await text('Contents/section0.xml');
   for (const ref of attrs(section, 'img', 'binaryItemIDRef')) {
     expect(ids, `picture ${ref} in manifest`).toContain(ref);
-    expect(manifest, `picture ${ref} embedded`).toMatch(new RegExp(`id="${ref}" href="BinData/[^"]+" media-type="image/jpeg" isEmbeded="1"`));
+    expect(manifest, `picture ${ref} embedded`).toMatch(
+      new RegExp(`id="${ref}" href="BinData/[^"]+" media-type="image/jpeg" isEmbeded="1"`),
+    );
   }
   const images = Object.keys(zip.files).filter(name => name.startsWith('BinData/') && !zip.files[name].dir);
   for (const image of images) expect(hrefs, `${image} listed in manifest`).toContain(image);
   const header = await text('Contents/header.xml');
-  for (const [ref, element] of [['charPrIDRef', 'charPr'], ['paraPrIDRef', 'paraPr'], ['borderFillIDRef', 'borderFill'], ['styleIDRef', 'style']] as const) {
+  for (const [ref, element] of [
+    ['charPrIDRef', 'charPr'],
+    ['paraPrIDRef', 'paraPr'],
+    ['borderFillIDRef', 'borderFill'],
+    ['styleIDRef', 'style'],
+  ] as const) {
     const defined = new Set(attrs(header, element, 'id'));
-    for (const value of new Set(attrs(section, '[a-zA-Z]+', ref))) expect(defined.has(value), `${ref}="${value}" defined in header`).toBe(true);
+    for (const value of new Set(attrs(section, '[a-zA-Z]+', ref)))
+      expect(defined.has(value), `${ref}="${value}" defined in header`).toBe(true);
   }
-  const counts = await page.evaluate(source => [...new DOMParser().parseFromString(source, 'application/xml').querySelectorAll('[itemCnt]')]
-    .map(node => ({ name: node.localName, declared: Number(node.getAttribute('itemCnt')), actual: node.children.length })), header);
+  const counts = await page.evaluate(
+    source =>
+      [...new DOMParser().parseFromString(source, 'application/xml').querySelectorAll('[itemCnt]')].map(node => ({
+        name: node.localName,
+        declared: Number(node.getAttribute('itemCnt')),
+        actual: node.children.length,
+      })),
+    header,
+  );
   for (const count of counts) expect(count.actual, `${count.name} itemCnt`).toBe(count.declared);
 }
 
@@ -88,7 +108,10 @@ export async function readHwpx(page: Page, bytes: Buffer) {
   const parts = Object.keys(zip.files).filter(name => name.endsWith('.xml') || name.endsWith('.hpf'));
   for (const name of parts) {
     const text = await zip.file(name)!.async('string');
-    const parsed = await page.evaluate(source => new DOMParser().parseFromString(source, 'application/xml').getElementsByTagName('parsererror').length, text);
+    const parsed = await page.evaluate(
+      source => new DOMParser().parseFromString(source, 'application/xml').getElementsByTagName('parsererror').length,
+      text,
+    );
     expect(parsed, name).toBe(0);
   }
   // Document properties carry no placeholder or personal text.
@@ -100,12 +123,15 @@ export async function readHwpx(page: Page, bytes: Buffer) {
   const body = await page.evaluate(source => {
     const root = new DOMParser().parseFromString(source, 'application/xml').documentElement;
     const texts = (node: Element) => [...node.getElementsByTagNameNS('*', 't')].map(item => item.textContent ?? '');
-    return [...root.children].filter(node => node.localName === 'p').map(node => {
-      const table = node.getElementsByTagNameNS('*', 'tbl')[0];
-      const rows = table ? [...table.children].filter(child => child.localName === 'tr').map(row => texts(row).join(' | ')) : [];
-      const own = table ? '' : texts(node).join('');
-      return `${node.getAttribute('pageBreak') === '1' ? '[쪽 나눔] ' : ''}${table ? `[표]\n${rows.join('\n')}` : own}`;
-    }).join('\n');
+    return [...root.children]
+      .filter(node => node.localName === 'p')
+      .map(node => {
+        const table = node.getElementsByTagNameNS('*', 'tbl')[0];
+        const rows = table ? [...table.children].filter(child => child.localName === 'tr').map(row => texts(row).join(' | ')) : [];
+        const own = table ? '' : texts(node).join('');
+        return `${node.getAttribute('pageBreak') === '1' ? '[쪽 나눔] ' : ''}${table ? `[표]\n${rows.join('\n')}` : own}`;
+      })
+      .join('\n');
   }, section);
   return { section, body, preview: await zip.file('Preview/PrvText.txt')!.async('string') };
 }
@@ -115,7 +141,10 @@ export async function readDocx(page: Page, bytes: Buffer) {
   const zip = await JSZip.loadAsync(bytes);
   for (const name of Object.keys(zip.files).filter(item => /\.(xml|rels)$/.test(item))) {
     const text = await zip.file(name)!.async('string');
-    const parsed = await page.evaluate(source => new DOMParser().parseFromString(source, 'application/xml').getElementsByTagName('parsererror').length, text);
+    const parsed = await page.evaluate(
+      source => new DOMParser().parseFromString(source, 'application/xml').getElementsByTagName('parsererror').length,
+      text,
+    );
     expect(parsed, name).toBe(0);
   }
   expect(await zip.file('docProps/core.xml')!.async('string')).toContain('<dc:creator></dc:creator>');
@@ -141,13 +170,19 @@ export async function readDocx(page: Page, bytes: Buffer) {
 
 /** Every stored project as JSON, to wait until a change has reached IndexedDB rather than trusting the save label. */
 export function storedProjects(page: Page) {
-  return page.evaluate(() => new Promise<string>((resolve, reject) => {
-    const open = indexedDB.open('elementary-research-studio-v1');
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const request = open.result.transaction('project', 'readonly').objectStore('project').getAll();
-      request.onsuccess = () => { open.result.close(); resolve(JSON.stringify(request.result)); };
-      request.onerror = () => reject(request.error);
-    };
-  }));
+  return page.evaluate(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const open = indexedDB.open('elementary-research-studio-v1');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const request = open.result.transaction('project', 'readonly').objectStore('project').getAll();
+          request.onsuccess = () => {
+            open.result.close();
+            resolve(JSON.stringify(request.result));
+          };
+          request.onerror = () => reject(request.error);
+        };
+      }),
+  );
 }

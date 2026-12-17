@@ -15,7 +15,7 @@ export function axisTop(values: readonly number[], unit: string) {
   return [1, 2, 3, 4, 5, 6, 8, 10].map(factor => factor * step).find(value => value >= largest * 1.08) ?? 10 * step;
 }
 
-const number = (value: number) => Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+const number = (value: number) => (Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2))));
 
 /** Draws the chart on a canvas: grouped bars, value labels, the standard deviation when known. */
 export function drawChart(spec: ChartSpec, canvas: HTMLCanvasElement = document.createElement('canvas')) {
@@ -60,7 +60,10 @@ export function drawChart(spec: ChartSpec, canvas: HTMLCanvasElement = document.
   // Legend.
   context.textAlign = 'left';
   context.font = `28px ${font}`;
-  [['사전', colors.before], ['사후', colors.after]].forEach(([label, color], i) => {
+  [
+    ['사전', colors.before],
+    ['사후', colors.after],
+  ].forEach(([label, color], i) => {
     const x = right - 260 + i * 130;
     context.fillStyle = color;
     context.fillRect(x, 22, 28, 28);
@@ -73,7 +76,12 @@ export function drawChart(spec: ChartSpec, canvas: HTMLCanvasElement = document.
   const barWidth = Math.min(110, slot * 0.3);
   spec.bars.forEach((bar, i) => {
     const center = left + slot * (i + 0.5);
-    ([['before', bar.before, bar.sd?.[0]], ['after', bar.after, bar.sd?.[1]]] as const).forEach(([key, value, sd], j) => {
+    (
+      [
+        ['before', bar.before, bar.sd?.[0]],
+        ['after', bar.after, bar.sd?.[1]],
+      ] as const
+    ).forEach(([key, value, sd], j) => {
       const x = center + (j === 0 ? -barWidth - 6 : 6);
       context.fillStyle = colors[key];
       context.fillRect(x, y(value), barWidth, bottom - y(value));
@@ -82,8 +90,10 @@ export function drawChart(spec: ChartSpec, canvas: HTMLCanvasElement = document.
         context.lineWidth = 2;
         const mid = x + barWidth / 2;
         context.beginPath();
-        context.moveTo(mid, y(value + sd)); context.lineTo(mid, y(Math.max(0, value - sd)));
-        context.moveTo(mid - 10, y(value + sd)); context.lineTo(mid + 10, y(value + sd));
+        context.moveTo(mid, y(value + sd));
+        context.lineTo(mid, y(Math.max(0, value - sd)));
+        context.moveTo(mid - 10, y(value + sd));
+        context.lineTo(mid + 10, y(value + sd));
         context.stroke();
       }
       context.fillStyle = colors.text;
@@ -109,7 +119,9 @@ export function drawChart(spec: ChartSpec, canvas: HTMLCanvasElement = document.
 /** The chart as JPEG, the image format the HWPX and DOCX writers place. */
 export function chartJpeg(spec: ChartSpec): Promise<Blob> {
   const canvas = drawChart(spec);
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('그래프를 만들지 못했습니다.')), 'image/jpeg', 0.92));
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('그래프를 만들지 못했습니다.'))), 'image/jpeg', 0.92),
+  );
 }
 
 /** Every chart of the report by its block id. */

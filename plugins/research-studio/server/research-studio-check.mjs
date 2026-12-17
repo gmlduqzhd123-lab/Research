@@ -43,7 +43,10 @@ const cities = "수원 성남 의정부 안양 부천 광명 평택 동두천 �
 const counties = "기장 달성 군위 강화 옹진 울주 연천 가평 양평 홍천 횡성 영월 평창 정선 철원 화천 양구 인제 고성 양양 보은 옥천 영동 증평 진천 괴산 음성 단양 금산 부여 서천 청양 홍성 예산 태안 완주 진안 무주 장수 임실 순창 고창 부안 담양 곡성 구례 고흥 보성 화순 장흥 강진 해남 영암 무안 함평 영광 장성 완도 진도 신안 의성 청송 영양 영덕 청도 고령 성주 칠곡 예천 봉화 울진 울릉 의령 함안 창녕 남해 하동 산청 함양 거창 합천".split(" ");
 const districts = "종로 용산 성동 광진 동대문 중랑 성북 강북 도봉 노원 은평 서대문 마포 양천 강서 구로 금천 영등포 동작 관악 서초 강남 송파 강동 영도 부산진 동래 해운대 사하 금정 연제 수영 사상 수성 달서 미추홀 연수 남동 부평 계양 광산 유성 대덕".split(" ");
 const bareRegions = "수원 성남 의정부 안양 부천 광명 평택 동두천 안산 과천 남양주 시흥 군포 의왕 하남 파주 김포 포천 춘천 강릉 속초 삼척 청주 충주 제천 천안 아산 서산 논산 당진 군산 익산 정읍 남원 김제 목포 여수 순천 나주 광양 포항 김천 안동 문경 경산 창원 통영 김해 밀양 거제 서귀포 담양 곡성 구례 고흥 화순 해남 영암 함평 완도 신안 울릉 해운대 강남 송파 노원 마포 영등포 일산".split(" ");
-const localRegion = new RegExp(`(?<![가-힣])(?:(?:${cities.join("|")})시|(?:${counties.join("|")})군|(?:${districts.join("|")})구)(?=[^가-힣]|$|[은는이가을를의에도와과])`, "g");
+const localRegion = new RegExp(
+  `(?<![가-힣])(?:(?:${cities.join("|")})시|(?:${counties.join("|")})군|(?:${districts.join("|")})구)(?=[^가-힣]|$|[은는이가을를의에도와과])`,
+  "g"
+);
 const bareRegion = new RegExp(`(?<![가-힣])(?:${bareRegions.join("|")})(?=[^가-힣]|$|[은는의에도와과]|지역)`, "g");
 const notNames = /* @__PURE__ */ new Set([
   "모든",
@@ -110,7 +113,11 @@ const notNames = /* @__PURE__ */ new Set([
   "모든반",
   "초등학교"
 ]);
-const surnames = new Set("김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용예경봉사부".split(""));
+const surnames = new Set(
+  "김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용예경봉사부".split(
+    ""
+  )
+);
 const modifierEndings = new Set("와과의된는을를던적운른한".split(""));
 function looksLikeName(word) {
   return surnames.has(word[0]) && !modifierEndings.has(word.at(-1)) && !notNames.has(word);
@@ -119,8 +126,17 @@ const rules = [
   { type: "전화번호", level: "high", pattern: /(?<!\d)(?:01[016789]|02|0[3-6][1-5]|070)[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)/g },
   { type: "주민등록번호 형식", level: "high", pattern: /(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[-\s]?[1-8]\d{6}(?!\d)/g },
   { type: "이메일", level: "high", pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g },
-  { type: "학교명", level: "high", pattern: /[가-힣]{1,10}(?:초등학교|중학교|고등학교|유치원|초교)/g, accept: (match) => notNames.has(match[0].replace(/(초등학교|중학교|고등학교|유치원|초교)$/, "")) || /^(초등학교|중학교|고등학교)$/.test(match[0]) ? null : match[0] },
-  { type: "지역명", level: "caution", pattern: new RegExp(`(?<![가-힣])(?:${regions.join("|")})(?=[^가-힣]|$|[은는이가을를의에도와과시])`, "g") },
+  {
+    type: "학교명",
+    level: "high",
+    pattern: /[가-힣]{1,10}(?:초등학교|중학교|고등학교|유치원|초교)/g,
+    accept: (match) => notNames.has(match[0].replace(/(초등학교|중학교|고등학교|유치원|초교)$/, "")) || /^(초등학교|중학교|고등학교)$/.test(match[0]) ? null : match[0]
+  },
+  {
+    type: "지역명",
+    level: "caution",
+    pattern: new RegExp(`(?<![가-힣])(?:${regions.join("|")})(?=[^가-힣]|$|[은는이가을를의에도와과시])`, "g")
+  },
   { type: "지역명", level: "caution", pattern: localRegion },
   { type: "지역명", level: "caution", pattern: bareRegion },
   {
@@ -142,7 +158,10 @@ function scanText(text2) {
   return found;
 }
 const rieul = Array.from({ length: 399 }, (_, i) => String.fromCharCode(44032 + i * 28 + 8)).join("");
-const planPhrases = new RegExp(`[가-힣]*(?:예정이다|예정임|예정\\.|할 계획이다|[${rieul}] 것이다|하겠다|하고자 한다|기대된다|예상된다|것으로 예상한다)`, "g");
+const planPhrases = new RegExp(
+  `[가-힣]*(?:예정이다|예정임|예정\\.|할 계획이다|[${rieul}] 것이다|하겠다|하고자 한다|기대된다|예상된다|것으로 예상한다)`,
+  "g"
+);
 const aiRequestKind = "research-studio-ai-request";
 const aiSuggestionsKind = "research-studio-ai-suggestions";
 const aiFiles = {
@@ -165,12 +184,14 @@ function readAiSuggestions(source) {
   } catch {
     return { matched: false, suggestions: null, errors: ["JSON 형식이 아닙니다. 쉼표·따옴표·괄호를 확인하세요."] };
   }
-  if (!record(value) || value.kind !== aiSuggestionsKind) return { matched: false, suggestions: null, errors: [`kind가 "${aiSuggestionsKind}"인 AI 제안 파일이 아닙니다.`] };
+  if (!record(value) || value.kind !== aiSuggestionsKind)
+    return { matched: false, suggestions: null, errors: [`kind가 "${aiSuggestionsKind}"인 AI 제안 파일이 아닙니다.`] };
   const errors = [];
   if (value.version !== 1) errors.push("version은 1이어야 합니다.");
   if (!text(value.requestId, 80) || !value.requestId) errors.push("requestId에 project.json의 id를 그대로 적으세요.");
   if (!text(value.profileId, 100) || !value.profileId) errors.push("profileId에 project.json의 profileId를 그대로 적으세요.");
-  if (!text(value.createdAt, 40) || !value.createdAt) errors.push("createdAt에 제안을 만든 시각을 ISO 8601 형식(예: 2026-12-15T10:00:00Z)으로 적으세요.");
+  if (!text(value.createdAt, 40) || !value.createdAt)
+    errors.push("createdAt에 제안을 만든 시각을 ISO 8601 형식(예: 2026-12-15T10:00:00Z)으로 적으세요.");
   const list = (key, max) => {
     const items = value[key] ?? [];
     if (!Array.isArray(items)) {
@@ -208,7 +229,13 @@ function readAiSuggestions(source) {
       errors.push(`${at}: reason은 ${aiLimits.reason}자 이내로 적으세요.`);
       return;
     }
-    sections.push({ kind: item.kind, id: item.id, paragraphs: paragraphs.map((paragraph) => paragraph.trim()), ...item.base ? { base: item.base } : {}, ...item.reason ? { reason: item.reason.trim() } : {} });
+    sections.push({
+      kind: item.kind,
+      id: item.id,
+      paragraphs: paragraphs.map((paragraph) => paragraph.trim()),
+      ...item.base ? { base: item.base } : {},
+      ...item.reason ? { reason: item.reason.trim() } : {}
+    });
   });
   const captions = [];
   list("captions", aiLimits.captions).forEach((item, i) => {
@@ -216,7 +243,11 @@ function readAiSuggestions(source) {
       errors.push(`captions[${i}]: photoId와 ${aiLimits.caption}자 이내의 caption을 적으세요.`);
       return;
     }
-    captions.push({ photoId: item.photoId, caption: item.caption.trim(), ...item.reason ? { reason: item.reason.trim() } : {} });
+    captions.push({
+      photoId: item.photoId,
+      caption: item.caption.trim(),
+      ...item.reason ? { reason: item.reason.trim() } : {}
+    });
   });
   const notes = [];
   list("notes", aiLimits.notes).forEach((item, i) => {
@@ -226,7 +257,8 @@ function readAiSuggestions(source) {
     }
     notes.push({ kind: item.kind, sectionId: item.sectionId, text: item.text.trim() });
   });
-  if (!errors.length && !sections.length && !captions.length && !notes.length) errors.push("sections, captions, notes 가운데 하나 이상을 채우세요.");
+  if (!errors.length && !sections.length && !captions.length && !notes.length)
+    errors.push("sections, captions, notes 가운데 하나 이상을 채우세요.");
   return {
     matched: true,
     errors,
@@ -275,15 +307,24 @@ function checkAiSuggestions(source, suggestions, strict = false) {
   const issues = [];
   const known = numbersIn(source.facts);
   const checks = [];
-  if (suggestions.profileId !== source.profileId) issues.push({ level: "error", where: "profileId", message: "다른 대회 프로젝트의 제안입니다." });
+  if (suggestions.profileId !== source.profileId)
+    issues.push({ level: "error", where: "profileId", message: "다른 대회 프로젝트의 제안입니다." });
   if (source.requestId && suggestions.requestId !== source.requestId) {
-    issues.push({ level: strict ? "error" : "warn", where: "requestId", message: strict ? "requestId는 project.json의 id를 그대로 적으세요." : "가장 최근에 만든 AI 작업 폴더가 아닌 이전 폴더에 대한 제안입니다. 그 뒤에 고친 내용과 겹치지 않는지 확인하세요." });
+    issues.push({
+      level: strict ? "error" : "warn",
+      where: "requestId",
+      message: strict ? "requestId는 project.json의 id를 그대로 적으세요." : "가장 최근에 만든 AI 작업 폴더가 아닌 이전 폴더에 대한 제안입니다. 그 뒤에 고친 내용과 겹치지 않는지 확인하세요."
+    });
   }
   const seen = /* @__PURE__ */ new Set();
   suggestions.sections.forEach((suggestion, i) => {
     const current = source.documents[suggestion.kind]?.find((item) => item.id === suggestion.id);
     if (!current) {
-      issues.push({ level: "error", where: `sections[${i}]`, message: `${suggestion.kind} 문서에 ‘${suggestion.id}’ 절이 없습니다. project.json의 documents에 있는 id를 쓰세요.` });
+      issues.push({
+        level: "error",
+        where: `sections[${i}]`,
+        message: `${suggestion.kind} 문서에 ‘${suggestion.id}’ 절이 없습니다. project.json의 documents에 있는 id를 쓰세요.`
+      });
       return;
     }
     const where = `${source.labels[suggestion.kind]} · ${current.title}`;
@@ -296,19 +337,37 @@ function checkAiSuggestions(source, suggestions, strict = false) {
     const joined = suggestion.paragraphs.join("\n");
     const unchanged = JSON.stringify(suggestion.paragraphs) === JSON.stringify(current.paragraphs);
     const changedSince = Boolean(suggestion.base) && suggestion.base !== current.base;
-    if (strict && !suggestion.base) issues.push({ level: "error", where, message: "base에 project.json의 이 절 base 값을 그대로 적으세요." });
-    if (changedSince) issues.push({ level: strict ? "error" : "warn", where, message: strict ? "base가 project.json의 값과 다릅니다. 그대로 복사하세요." : "AI 작업 폴더를 만든 뒤 이 절이 바뀌었습니다. 지금 문장을 덮어씁니다." });
+    if (strict && !suggestion.base)
+      issues.push({ level: "error", where, message: "base에 project.json의 이 절 base 값을 그대로 적으세요." });
+    if (changedSince)
+      issues.push({
+        level: strict ? "error" : "warn",
+        where,
+        message: strict ? "base가 project.json의 값과 다릅니다. 그대로 복사하세요." : "AI 작업 폴더를 만든 뒤 이 절이 바뀌었습니다. 지금 문장을 덮어씁니다."
+      });
     if (unchanged) issues.push({ level: "warn", where, message: "지금 문장과 같습니다. 바꿀 것이 없으면 이 절은 빼세요." });
     const numbers = unknownNumbers(joined, known);
-    if (numbers.length) issues.push({ level: "warn", where, message: `자료에 없는 숫자: ${numbers.join(", ")}. 지우거나, 자료로 계산한 값이면 reason에 계산식을 적으세요.` });
+    if (numbers.length)
+      issues.push({
+        level: "warn",
+        where,
+        message: `자료에 없는 숫자: ${numbers.join(", ")}. 지우거나, 자료로 계산한 값이면 reason에 계산식을 적으세요.`
+      });
     const wording = suggestion.kind === "report" ? [...new Set(joined.match(planPhrases) ?? [])] : [];
-    if (wording.length) issues.push({ level: "warn", where, message: `보고서에 계획 표현이 있습니다: ${wording.join(", ")}. 실행한 사실은 과거형으로 쓰세요.` });
+    if (wording.length)
+      issues.push({
+        level: "warn",
+        where,
+        message: `보고서에 계획 표현이 있습니다: ${wording.join(", ")}. 실행한 사실은 과거형으로 쓰세요.`
+      });
     const identity = scanText(joined).map((item) => ({ level: item.level, match: item.match }));
-    identity.filter((item) => !current.paragraphs.join("\n").includes(item.match)).forEach((item) => issues.push({
-      level: item.level === "high" ? "error" : "warn",
-      where,
-      message: `${item.level === "high" ? "식별 정보" : "식별 정보일 수 있는 표현"}: ‘${item.match}’. 학생·학교·지역을 알 수 있는 말은 쓰지 마세요.`
-    }));
+    identity.filter((item) => !current.paragraphs.join("\n").includes(item.match)).forEach(
+      (item) => issues.push({
+        level: item.level === "high" ? "error" : "warn",
+        where,
+        message: `${item.level === "high" ? "식별 정보" : "식별 정보일 수 있는 표현"}: ‘${item.match}’. 학생·학교·지역을 알 수 있는 말은 쓰지 마세요.`
+      })
+    );
     checks.push({ suggestion, current, where, unchanged, changedSince, unknownNumbers: numbers, planWording: wording, identity });
   });
   const captions = /* @__PURE__ */ new Set();
@@ -318,12 +377,20 @@ function checkAiSuggestions(source, suggestions, strict = false) {
       issues.push({ level: "error", where: `captions[${i}]`, message: "보낸 사진 목록에 없는 photoId입니다." });
       return;
     }
-    if (captions.has(caption.photoId)) issues.push({ level: "error", where: `captions[${i}]`, message: "같은 사진의 설명을 두 번 제안했습니다." });
+    if (captions.has(caption.photoId))
+      issues.push({ level: "error", where: `captions[${i}]`, message: "같은 사진의 설명을 두 번 제안했습니다." });
     captions.add(caption.photoId);
-    scanText(caption.caption).forEach((item) => issues.push({ level: item.level === "high" ? "error" : "warn", where: `사진 설명 ${i + 1}`, message: `식별 정보일 수 있는 표현: ‘${item.match}’` }));
+    scanText(caption.caption).forEach(
+      (item) => issues.push({
+        level: item.level === "high" ? "error" : "warn",
+        where: `사진 설명 ${i + 1}`,
+        message: `식별 정보일 수 있는 표현: ‘${item.match}’`
+      })
+    );
   });
   suggestions.notes.forEach((note, i) => {
-    if (!source.documents[note.kind]?.some((item) => item.id === note.sectionId)) issues.push({ level: "error", where: `notes[${i}]`, message: `${note.kind} 문서에 ‘${note.sectionId}’ 절이 없습니다.` });
+    if (!source.documents[note.kind]?.some((item) => item.id === note.sectionId))
+      issues.push({ level: "error", where: `notes[${i}]`, message: `${note.kind} 문서에 ‘${note.sectionId}’ 절이 없습니다.` });
   });
   return { issues, sections: checks };
 }
@@ -372,13 +439,16 @@ function workFolder(argument) {
 const invoked = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (invoked) {
   const folder = workFolder(process.argv[2]);
-  checkFolder(folder).then((result) => {
-    console.log(result.report);
-    process.exitCode = result.ok ? 0 : 1;
-  }, (error) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 2;
-  });
+  checkFolder(folder).then(
+    (result) => {
+      console.log(result.report);
+      process.exitCode = result.ok ? 0 : 1;
+    },
+    (error) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 2;
+    }
+  );
 }
 export {
   aiFiles,
