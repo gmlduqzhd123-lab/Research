@@ -23,7 +23,11 @@ export function ResearchForm({ profile, values, errors, onChange, onExample, onF
   return <form className="surface research-form" onSubmit={onSubmit} noValidate>
       <div className="card-heading">
         <div><h1 className="research-heading">연구 기본 정보</h1><p>교과와 학년을 고르고 학생 실태와 개선 목표를 적어 주세요.</p></div>
-        <span className="example-actions"><button type="button" className="button light" id="open-plan-import" onClick={() => setImporting(true)}>작성한 계획서 불러오기</button><button type="button" className="button light" onClick={onExample}>예시 불러오기</button><button type="button" className="button light" onClick={onFullExample}>실행 기록까지 채운 예시</button></span>
+        <span className="example-actions">
+          <button type="button" className="button light" id="open-plan-import" onClick={() => setImporting(true)}>작성한 계획서 불러오기</button>
+          <span className="example-group" role="group" aria-label="가상 예시로 둘러보기"><span className="example-label" aria-hidden="true">가상 예시로 둘러보기</span>
+            <button type="button" className="button light" onClick={onExample}>예시 불러오기</button><button type="button" className="button light" onClick={onFullExample}>실행 기록까지 채운 예시</button></span>
+        </span>
       </div>
       <div className="field-grid">
         <Field label="교과·영역" required error={errors.subject}>{id => <input id={id} aria-invalid={Boolean(errors.subject)} aria-describedby={errors.subject ? `${id}-error` : undefined} placeholder="예: 과학" maxLength={48} list="subject-options" value={values.subject} onChange={e => onChange('subject', e.target.value)} />}</Field>

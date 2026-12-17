@@ -26,6 +26,11 @@ test('연구 일정에 마감일과 할 일을 보여 주고, 최종 점검 표�
   await expect(schedule.locator('#schedule-next')).toContainText('‘가상 설명 점수’ 사후 측정 결과 입력하기');
 
   await goToStep(page, /점검·출력/);
+  // The export step opens on the automatic checks; the teacher's own to-do list is the second tab.
+  await expect(page.getByRole('tab', { name: /자동 점검/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.final-check')).toBeHidden();
+  await expect(page.locator('.review-summary')).toContainText('제출 전 할 일 0/');
+  await page.getByRole('tab', { name: /제출 전 할 일/ }).click();
   const check = page.locator('.final-check');
   await expect(check.locator('#final-progress')).toContainText('0/');
   await expect(check.locator('#final-progress')).toContainText('D-14');
@@ -35,8 +40,10 @@ test('연구 일정에 마감일과 할 일을 보여 주고, 최종 점검 표�
   await expect(check.locator('#final-progress')).toContainText('2/');
   await expect.poll(() => storedProjects(page)).toContain('"checks":["pages","author"]');
   await expect.poll(() => storedProjects(page)).toContain('"deadline":"2026-11-30"');
+  await expect(page.getByRole('tab', { name: /제출 전 할 일/ })).toContainText('2/');
   await page.reload();
   await goToStep(page, /점검·출력/);
+  await page.getByRole('tab', { name: /제출 전 할 일/ }).click();
   await expect(page.getByLabel(/한글에서 최종 쪽수를 확인했습니다/)).toBeChecked();
 
   // The usage file: counts and days only; a comment with a phone number is refused.

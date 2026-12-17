@@ -38,6 +38,10 @@ function ProfileRules({ profile }: { profile: ContestProfile }) {
 
 export type SavedState = Partial<Record<ProfileId, string>>;
 
+const statusRank = (profile: ContestProfile) => !profile.pending.length ? 0 : profile.requirements?.length ? 1 : 2;
+/** Contests whose rules are confirmed come first, so a first-time teacher does not start on an unconfirmed one. */
+const pickerOrder = [...profiles].sort((a, b) => statusRank(a) - statusRank(b));
+
 export function ContestBar({ profile, projectLabel, pickerOpen, disabled, saved, saveStatus, onTogglePicker, onSelect }: {
   profile: ContestProfile;
   projectLabel?: ReactNode;
@@ -65,7 +69,7 @@ export function ContestBar({ profile, projectLabel, pickerOpen, disabled, saved,
     {projectLabel && <p className="contest-project">{projectLabel}</p>}
     {pickerOpen && <div id="contest-picker" className="contest-picker">
       <p>참가할 대회를 고르세요. 대회마다 작업이 이 브라우저에 따로 저장되므로, 다른 대회로 바꿔도 지금 작업은 남아 있습니다.</p>
-      <div className="contest-grid">{profiles.map(item => {
+      <div className="contest-grid">{pickerOrder.map(item => {
         const itemStatus = profileStatus(item);
         const current = item.id === profile.id;
         return <button type="button" key={item.id} className="contest-card" aria-pressed={current} disabled={disabled} onClick={() => onSelect(item.id)}>

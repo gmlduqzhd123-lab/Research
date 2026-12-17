@@ -139,6 +139,7 @@ test('Claude 작업 칸, AI 제안 확인 대화상자, AI 표시 편집기에�
   await startContest(page, '전국현장교육연구대회');
   await makeExampleDraft(page);
   await goToStep(page, /점검·출력/);
+  await page.locator('.ai-other > summary').click();
   await check(page, 'Claude 작업 칸');
   const bytes = await download(page, async () => {
     await page.locator('#ai-export').click();

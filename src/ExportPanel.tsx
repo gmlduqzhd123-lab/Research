@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Finding } from './privacy';
 import type { PeerReview } from './review';
 import { legacySections, sectionsToRecheck, summaryCheck, pageEstimate, planWording, lessonDateIssues, plannedLessons, commonReviewStatuses, criterionTargets, exportBlocker, reviewDone, reviewSummary, type changedFields, type Draft, type Kind } from './research';
 import { aiUseStatus, documentLabels, type ContestProfile, type ProfileId } from './competition';
 import { profileStatus } from './ContestBar';
 import { FinalCheck, UsageFeedback } from './FinalCheck';
+import { finalChecks, finalProgress } from './submission';
 import type { Project } from './research';
 
 export function ExportPanel({ aiPending, aiPanel, profile, draft, changes, busy, lastBackup, findings, ignoredCount, onSummaryOpen, onIgnore, onResetIgnored, onDownload, onDocx, reviews, onReviewRequest, onPreview, onBackup, onSetup, onEvidence, onSection, onShowRules, onFinding, onRenewLegacy, project, onChecks }: {
@@ -51,6 +52,19 @@ export function ExportPanel({ aiPending, aiPanel, profile, draft, changes, busy,
   const summaryText = summary.attention
     ? `보완이 필요한 항목이 ${summary.attention}개 있습니다. 내려받은 뒤 한글에서 고쳐도 되지만, 아래 항목을 먼저 확인하면 다시 고칠 일이 줄어듭니다.`
     : `자동 점검 항목은 입력되었습니다. 직접 확인 ${summary.manual}개를 살펴본 뒤 내려받으세요.`;
+  const final = finalProgress(finalChecks(profile, project), project.checks);
+  const [tab, setTab] = useState<'review' | 'submit'>('review');
+  const openTab = (next: 'review' | 'submit', focusId?: string) => {
+    setTab(next);
+    if (focusId) requestAnimationFrame(() => { const target = document.getElementById(focusId); target?.focus(); target?.scrollIntoView({ block: 'start' }); });
+  };
+  const tabKeys = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 'review' : event.key === 'End' ? 'submit' : tab === 'review' ? 'submit' : 'review';
+    setTab(next);
+    document.getElementById(`export-tab-${next}`)?.focus();
+  };
   return <div className="stack">
     <section className="surface export-ready" aria-labelledby="export-ready-heading">
       <div className="card-heading"><div><h2 id="export-ready-heading">출력 준비 상태</h2><p>{summaryText}</p></div></div>
@@ -58,7 +72,8 @@ export function ExportPanel({ aiPending, aiPanel, profile, draft, changes, busy,
         <span className={summary.attention ? 'warn-chip' : 'ok-chip'}>보완 필요 {summary.attention}</span>
         <span className="status-pill">직접 확인 {summary.manual}</span>
         <span className="ok-chip">입력됨 {summary.done}</span>
-        <a href="#review-list" className="text-button" onClick={event => { event.preventDefault(); document.getElementById('review-heading')?.focus(); document.getElementById('review-list')?.scrollIntoView({ block: 'start' }); }}>확인 항목 보기</a>
+        <span className={final.complete ? 'ok-chip' : 'status-pill'}>제출 전 할 일 {final.ticked}/{final.total}</span>
+        <a href="#review-list" className="text-button" onClick={event => { event.preventDefault(); openTab('review', 'review-heading'); }}>확인 항목 보기</a>
       </div>
       <h3 className="download-heading">편집용 HWPX <small>한글에서 이어서 편집할 수 있습니다.</small></h3>
       <div className="download-grid">{(['plan', 'report'] as const).map(kind => {
@@ -81,8 +96,14 @@ export function ExportPanel({ aiPending, aiPanel, profile, draft, changes, busy,
       {!changes.inputs && changes.evidence && <button type="button" className="button light export-action" onClick={() => onEvidence('apply')}>실행 기록 반영하러 가기</button>}
       <div className="backup-row"><span>작업 백업(JSON) · 마지막 백업 {lastBackup}</span><button type="button" className="text-button" onClick={onBackup}>백업 내려받기</button></div>
     </section>
-    {aiPanel}
-    <div className="two-column">
+    <div className="export-tabs" role="tablist" aria-label="출력 전 할 일">
+      <button type="button" role="tab" id="export-tab-review" aria-controls="export-panel-review" aria-selected={tab === 'review'} tabIndex={tab === 'review' ? 0 : -1} onKeyDown={tabKeys} onClick={() => setTab('review')}>
+        자동 점검 <span className={summary.attention ? 'warn-chip' : 'ok-chip'}>{summary.attention ? `보완 ${summary.attention}` : '통과'}</span></button>
+      <button type="button" role="tab" id="export-tab-submit" aria-controls="export-panel-submit" aria-selected={tab === 'submit'} tabIndex={tab === 'submit' ? 0 : -1} onKeyDown={tabKeys} onClick={() => setTab('submit')}>
+        제출 전 할 일 <span className={final.complete ? 'ok-chip' : 'status-pill'}>{final.ticked}/{final.total}</span></button>
+    </div>
+    <div className="stack" role="tabpanel" id="export-panel-review" aria-labelledby="export-tab-review" hidden={tab !== 'review'}>
+      {aiPanel}
       <section className="surface" id="review-list">
         <div className="card-heading"><div><h2 id="review-heading" tabIndex={-1}>출력 전 확인</h2><p>{profile.review.title}</p></div></div>
         <ul className="review-list">
@@ -196,16 +217,16 @@ export function ExportPanel({ aiPending, aiPanel, profile, draft, changes, busy,
           </li>
         </ul>
       </section>
-      <aside className="subtle-card submission-card">
-        <span className={profileStatus(profile).tone}>{profileStatus(profile).label}</span>
-        <h2>공식 제출 요건</h2>
-        <p>{profile.status}</p>
-        <p>{profile.submissionStatus}</p>
-        {profile.exportChecks && <ul>{profile.exportChecks.map(item => <li key={item}>{item}</li>)}</ul>}
-        <button type="button" className="button light export-action" onClick={onShowRules}>제출 조건·원문 보기</button>
-      </aside>
     </div>
-    <FinalCheck profile={profile} project={project} onChecks={onChecks} />
-    <UsageFeedback profile={profile} project={project} />
+    <div className="stack" role="tabpanel" id="export-panel-submit" aria-labelledby="export-tab-submit" hidden={tab !== 'submit'}>
+      <div className="subtle-card submission-card">
+        <div><span className={profileStatus(profile).tone}>{profileStatus(profile).label}</span> <strong>공식 제출 요건</strong></div>
+        <p>{profile.status} {profile.submissionStatus}</p>
+        <p className="field-note">공식 요건은 아래 점검표에 ‘공식 요건’으로 표시했습니다.</p>
+        <button type="button" className="text-button" onClick={onShowRules}>제출 조건·원문 보기</button>
+      </div>
+      <FinalCheck profile={profile} project={project} onChecks={onChecks} />
+      <UsageFeedback profile={profile} project={project} />
+    </div>
   </div>;
 }

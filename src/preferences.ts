@@ -29,6 +29,9 @@ export function formatBackup(value: string | null) {
   return date.toDateString() === new Date().toDateString() ? `오늘 ${time}` : `${date.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })} ${time}`;
 }
 
+/** When the teacher closed the one-time guide on the first screen. */
+export const firstGuidePreference = 'research-studio-first-guide-seen';
+
 /** When the teacher closed the backup reminder; it stays hidden for a week after. */
 export const reminderDismissedPreference = 'research-studio-backup-reminder-closed';
 const day = 24 * 60 * 60 * 1000;

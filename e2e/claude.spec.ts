@@ -184,6 +184,9 @@ test('설치 없이 Claude 채팅에 요청을 붙여넣고, 받은 답을 붙�
   await startContest(page, '전국현장교육연구대회');
   await makeExampleDraft(page);
   await goToStep(page, /점검·출력/);
+  // This browser can write to a folder, so the chat way waits behind ‘다른 방법’.
+  await expect(page.locator('#ai-chat-copy')).toBeHidden();
+  await page.locator('.ai-other > summary').click();
   await page.locator('#ai-chat-copy').click();
   await expect(page.getByRole('dialog')).toContainText('사진은 넣지 않습니다');
   await page.getByRole('dialog').getByRole('button', { name: '복사하기' }).click();
@@ -220,6 +223,7 @@ test('설치 없이 Claude 채팅에 요청을 붙여넣고, 받은 답을 붙�
   await expect(page.locator('#ai-statement')).toHaveCount(0);
 
   // Text that holds no suggestions says so, and a browser that will not copy shows the request instead.
+  await page.locator('.ai-other > summary').click();
   await page.getByLabel('Claude의 답 붙여넣기').fill('고쳤습니다!');
   await page.locator('#ai-chat-read').click();
   await expect(page.locator('#ai-status')).toContainText('AI 제안(JSON)을 찾지 못했습니다');
@@ -234,6 +238,9 @@ test('폴더에 쓸 수 없는 브라우저는 ZIP으로 내려받고, 제안 �
   await startContest(page, '전국현장교육연구대회');
   await makeExampleDraft(page);
   await goToStep(page, /점검·출력/);
+  // Without folder access the chat way comes first; the ZIP waits behind ‘다른 방법’.
+  await expect(page.locator('#ai-chat-copy')).toBeVisible();
+  await page.locator('.ai-other > summary').click();
   await expect(page.locator('#ai-export')).toHaveText('AI 작업 파일(ZIP) 내려받기');
   const bytes = await download(page, async () => {
     await page.locator('#ai-export').click();

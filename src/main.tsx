@@ -13,7 +13,7 @@ import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { aiSections, reportCharts, markStat, statsSummary, researchTitle, acceptReview, editBasis, contestProgress, projectProgress, changedFields, regenerate, relinkLessons, automaticSection, tableBasis, legacySections, referenceLimit, type Reference, type DataTable, type Draft, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
-import { activeProjectPreference, allBackupPreference, backupPreference, backupReminderDue, reminderDismissedPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
+import { activeProjectPreference, allBackupPreference, backupPreference, backupReminderDue, reminderDismissedPreference, firstGuidePreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
 import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
 import { defaultSlot, deleteProject, isBlankProject, listAllProjects, listProjects, makeFullBackup, newSlot, parseBackup, parseFullBackup, planRestore, projectLimit, putProject, saveProject, type SavedProject } from './storage';
 import { defaultTool, toolId } from './content';
@@ -96,6 +96,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     .sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
   const [listVersion, setListVersion] = useState(0);
   const [projectList, setProjectList] = useState<SavedProject[]>([]);
+  const [guideSeen, setGuideSeen] = useState(() => Boolean(readPreference(firstGuidePreference)));
   const [reminderClosed, setReminderClosed] = useState(() => readPreference(reminderDismissedPreference));
   const [historyOpen, setHistoryOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -724,6 +725,10 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
         {showBackupReminder && <div className="inline-note alert-note backup-reminder">
           <span>{lastBackup ? '마지막 백업 후 7일이 지났습니다.' : '아직 백업한 적이 없습니다.'}<span className="reminder-long"> 이 브라우저는 저장 공간 유지를 약속하지 않았습니다. 아이폰 Safari처럼 오래 쓰지 않은 사이트의 데이터를 지우는 브라우저도 있으니 백업을 내려받거나 앱으로 설치해 두세요.</span></span>
           <span className="reminder-actions"><button type="button" className="text-button" onClick={downloadBackup}>백업 내려받기</button><button type="button" className="text-button" aria-label="백업 안내 일주일 동안 닫기" onClick={() => { const now = new Date().toISOString(); writePreference(reminderDismissedPreference, now); setReminderClosed(now); }}>닫기</button></span>
+        </div>}
+        {ready && step === 'setup' && !guideSeen && !projectProgress(project) && !Object.values(allEntries).some(Boolean) && <div className="inline-note first-guide" id="first-guide">
+          <strong>처음 오셨나요?</strong> 위에서 대회를 고르고(요강을 확인한 대회가 앞에 있습니다) 연구 정보를 적거나 ‘예시 불러오기’로 둘러보세요. 초안 만들기 → 실행·근거 기록 → 점검·출력에서 한글 파일을 내려받는 순서입니다. 작성 내용은 이 브라우저에만 저장되고 서버로 보내지 않습니다.
+          <span className="reminder-actions"><button type="button" className="text-button" onClick={() => { writePreference(firstGuidePreference, new Date().toISOString()); setGuideSeen(true); }}>알겠어요</button></span>
         </div>}
         {notice && <div className="inline-note">{notice}</div>}
         {undo && <div className="inline-note">선택한 절을 {undo.section.tableEdited && !undo.section.edited ? '자동 표로' : '자동 문안으로'} 되돌렸습니다. <button type="button" className="text-button" onClick={undoRestore}>실행 취소</button></div>}

@@ -272,7 +272,6 @@ export function validateResearch(research: Research) {
 }
 
 const row = (id: string, title: string, paragraphs: string[], table?: DataTable, missing = false): Section => ({ id, title, paragraphs, table, missing });
-const logHeaders: DataTable['headers'] = ['기록', '실행일', '수업 활동', '관찰 내용'];
 
 function inputDescriptions(research: Research) {
   return {
