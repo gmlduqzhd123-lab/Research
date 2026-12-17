@@ -553,3 +553,19 @@ body.has-preview { overflow: hidden; }
 .ai-log-list { font-size: 13px; line-height: 1.7; padding-left: 20px; color: #384c73; }
 .usage-feedback label { font-size: 13px; font-weight: 700; }
 .usage-feedback textarea { width: 100%; box-sizing: border-box; border: 1px solid #d3dcec; border-radius: 8px; padding: 8px 10px; font-size: 14px; margin-top: 4px; }
+
+/* Touch and phone input: iOS zooms into fields under 16px, and small targets are hard to hit. */
+input[type='checkbox'] { width: 18px; height: 18px; flex: none; accent-color: var(--blue, #2f5bd3); }
+.check-field input[type='checkbox'] { margin-top: 1px; }
+.contest-details li a, .ys-credit a { display: inline-block; padding-block: 5px; }
+@media (max-width: 690px) {
+  input:not([type='checkbox']):not([type='radio']), textarea, select { font-size: 16px !important; }
+  input[type='checkbox'] { width: 22px; height: 22px; }
+  .text-button { min-height: 36px; }
+}
+@media (max-width: 690px) { .reminder-long { display: none; } .backup-reminder { padding-block: 6px; } }
+
+/* Error screen */
+.error-panel { margin-top: 16px; display: grid; gap: 10px; border-color: #f0c9c9; }
+.error-panel .review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.error-detail code { display: block; margin-top: 6px; font-size: 12px; color: #6b2430; white-space: pre-wrap; word-break: break-all; }

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ErrorBoundary } from './ErrorBoundary';
 import { ContestBar, SetupGuide, type SavedState } from './ContestBar';
 import { useConfirm } from './ConfirmDialog';
 import { AccessGate } from './AccessGate';
@@ -12,7 +13,7 @@ import { useProjectStore, type SaveIssue } from './useProjectStore';
 import { downloadFile } from './download';
 import { aiSections, reportCharts, markStat, statsSummary, researchTitle, acceptReview, editBasis, contestProgress, projectProgress, changedFields, regenerate, relinkLessons, automaticSection, tableBasis, legacySections, referenceLimit, type Reference, type DataTable, type Draft, contestExamples, evidenceEntered, newId, projectName, plannedLessons, revisionChanged, replaceDraft, evidenceIds, exampleResearch, exampleEvidence, blankEvidence, exportBlocker, newProject, updateReport, validateResearch, type Evidence, type Kind, type Project, type Research, type Section } from './research';
 import { documentLabels, getProfile, isProfileId, profile as defaultProfile, profiles, type ProfileId } from './competition';
-import { activeProjectPreference, allBackupPreference, backupPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
+import { activeProjectPreference, allBackupPreference, backupPreference, backupReminderDue, reminderDismissedPreference, formatBackup, profilePreference, readPreference, readSlot, writePreference } from './preferences';
 import { updateEvent, isUpdateAvailable, registerServiceWorker } from './serviceWorker';
 import { defaultSlot, deleteProject, isBlankProject, listAllProjects, listProjects, makeFullBackup, newSlot, parseBackup, parseFullBackup, planRestore, projectLimit, putProject, saveProject, type SavedProject } from './storage';
 import { defaultTool, toolId } from './content';
@@ -95,7 +96,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
     .sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? null;
   const [listVersion, setListVersion] = useState(0);
   const [projectList, setProjectList] = useState<SavedProject[]>([]);
-  const [reminderClosed, setReminderClosed] = useState(false);
+  const [reminderClosed, setReminderClosed] = useState(() => readPreference(reminderDismissedPreference));
   const [historyOpen, setHistoryOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [revisionLater, setRevisionLater] = useState(false);
@@ -195,8 +196,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   const findings = allFindings.filter(item => item.level === 'high' || !project.ignoredFindings.includes(findingKey(item)));
   const claude = useClaude({ project, setProject, profileId, slot, kind, changes, findings, ask, setNotice, openSection, setUndo });
   const ignoredCount = allFindings.length - findings.length;
-  const backupAge = lastBackup ? Date.now() - Date.parse(lastBackup) : Infinity;
-  const showBackupReminder = ready && hasDraft && !reminderClosed && persisted !== true && !(backupAge < 7 * 24 * 60 * 60 * 1000);
+  const showBackupReminder = ready && backupReminderDue({ hasDraft, persisted, lastBackup, dismissedAt: reminderClosed, firstDraftAt: project.stats?.firstDraftAt, exported: Boolean(project.stats?.exported?.plan || project.stats?.exported?.report) });
   const issueText: Record<Exclude<SaveIssue, ''>, string> = {
     unavailable: '브라우저 저장소를 열 수 없습니다. 작성한 내용은 프로젝트 백업으로 보관하세요.',
     conflict: '다른 탭에서 이 대회의 작업을 먼저 저장해서 이 탭의 저장을 멈췄습니다. 이 탭의 내용이 필요하면 먼저 백업을 내려받으세요.',
@@ -722,8 +722,8 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
         {saveIssue && <div className="inline-note alert-note">{issueText[saveIssue]} <button type="button" className="text-button" onClick={downloadBackup}>지금 백업 내려받기</button></div>}
         {externalUpdate && <div className="inline-note alert-note">다른 탭에서 이 대회의 작업을 저장했습니다. <button type="button" className="text-button" onClick={reloadFromOtherTab}>최신 내용 불러오기</button></div>}
         {showBackupReminder && <div className="inline-note alert-note backup-reminder">
-          {lastBackup ? '마지막 백업 후 7일이 지났습니다.' : '아직 백업한 적이 없습니다.'} 이 브라우저는 저장 공간 유지를 약속하지 않았습니다. 아이폰 Safari처럼 오래 쓰지 않은 사이트의 데이터를 지우는 브라우저도 있으니 백업을 내려받거나 앱으로 설치해 두세요.
-          <span className="reminder-actions"><button type="button" className="text-button" onClick={downloadBackup}>백업 내려받기</button><button type="button" className="text-button" onClick={() => setReminderClosed(true)}>닫기</button></span>
+          <span>{lastBackup ? '마지막 백업 후 7일이 지났습니다.' : '아직 백업한 적이 없습니다.'}<span className="reminder-long"> 이 브라우저는 저장 공간 유지를 약속하지 않았습니다. 아이폰 Safari처럼 오래 쓰지 않은 사이트의 데이터를 지우는 브라우저도 있으니 백업을 내려받거나 앱으로 설치해 두세요.</span></span>
+          <span className="reminder-actions"><button type="button" className="text-button" onClick={downloadBackup}>백업 내려받기</button><button type="button" className="text-button" aria-label="백업 안내 일주일 동안 닫기" onClick={() => { const now = new Date().toISOString(); writePreference(reminderDismissedPreference, now); setReminderClosed(now); }}>닫기</button></span>
         </div>}
         {notice && <div className="inline-note">{notice}</div>}
         {undo && <div className="inline-note">선택한 절을 {undo.section.tableEdited && !undo.section.edited ? '자동 표로' : '자동 문안으로'} 되돌렸습니다. <button type="button" className="text-button" onClick={undoRestore}>실행 취소</button></div>}
@@ -734,6 +734,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
         {step === 'draft' && changes.inputs && <div className="inline-note alert-note">기본 정보에 변경 사항이 있습니다. <button type="button" className="text-button" onClick={() => navigate('setup', 'generate-draft')}>초안에 반영하러 가기</button></div>}
       </div>
       {!ready && <div className="surface" role="status">저장한 프로젝트를 확인하고 있습니다…</div>}
+      <ErrorBoundary key={step} area={steps.find(item => item.id === step)!.label}>
       {ready && step === 'setup' && <div className="setup-layout">
         <ResearchForm profile={profile} values={project.inputs} errors={errors} onChange={setInput} onSubmit={generate} onExample={() => loadExample()} onFullExample={() => loadExample(true)} onImport={importPlan} />
         <SetupGuide profile={profile} />
@@ -753,6 +754,7 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
         onSetup={() => navigate('setup', 'generate-draft')} onEvidence={openEvidence} onSection={openSection} onShowRules={showRules} onRenewLegacy={() => { navigate('draft'); void renewLegacy(); }}
         aiPending={claude.pending}
         aiPanel={claude.panel} project={project} onChecks={checks => setProject(current => ({ ...current, checks }))} /></Suspense>}
+      </ErrorBoundary>
     </main>
     {claude.dialog}
     {reviewRequest && <Suspense fallback={null}><ReviewMode request={reviewRequest} onDownload={downloadFile} onClose={closeReview} /></Suspense>}
@@ -763,5 +765,5 @@ function ProjectApp({ profileId, slot, initialPicker, initialNotice, onProfile, 
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(<AccessGate><App /></AccessGate>);
+createRoot(document.getElementById('root')!).render(<AccessGate><ErrorBoundary area="연구대회 작업실"><App /></ErrorBoundary></AccessGate>);
 registerServiceWorker();

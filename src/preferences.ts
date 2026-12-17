@@ -28,3 +28,23 @@ export function formatBackup(value: string | null) {
   const time = date.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
   return date.toDateString() === new Date().toDateString() ? `오늘 ${time}` : `${date.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })} ${time}`;
 }
+
+/** When the teacher closed the backup reminder; it stays hidden for a week after. */
+export const reminderDismissedPreference = 'research-studio-backup-reminder-closed';
+const day = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether to show the backup reminder. Not on the first days of a project, when there is little to
+ * lose and the notice only crowds the screen: only once the first draft is three days old or a
+ * document was exported, while the browser has not promised to keep the data, the last backup is a
+ * week old, and the teacher has not closed the reminder in the past week.
+ */
+export function backupReminderDue({ hasDraft, persisted, lastBackup, dismissedAt, firstDraftAt, exported, now = Date.now() }: {
+  hasDraft: boolean; persisted: boolean | null; lastBackup: string | null; dismissedAt: string | null;
+  firstDraftAt?: string; exported?: boolean; now?: number;
+}) {
+  if (!hasDraft || persisted === true) return false;
+  const age = (value: string | null | undefined) => value && !Number.isNaN(Date.parse(value)) ? now - Date.parse(value) : Infinity;
+  const settled = exported || (firstDraftAt !== undefined && age(firstDraftAt) >= 3 * day);
+  return settled && age(lastBackup) >= 7 * day && age(dismissedAt) >= 7 * day;
+}
