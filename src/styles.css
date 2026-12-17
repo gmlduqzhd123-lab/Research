@@ -3186,3 +3186,54 @@ input[type='checkbox'] {
 .rewrite-meter.low .rewrite-bar i {
   background: #d39a2a;
 }
+/* Mock judging */
+.mock-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mock-list > li {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  display: grid;
+  gap: 4px;
+}
+.mock-list small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.mock-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.mock-head strong {
+  font-size: 14px;
+}
+.mock-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  flex: none;
+}
+.mock-score input {
+  width: 64px;
+  text-align: right;
+  border: 1px solid #d3dcec;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 15px;
+}
+.mock-note {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  border: 1px solid #d3dcec;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 14px;
+}

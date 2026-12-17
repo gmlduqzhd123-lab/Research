@@ -1462,6 +1462,12 @@ function ProjectApp({
                 aiPanel={claude.panel}
                 project={project}
                 onChecks={checks => setProject(current => ({ ...current, checks }))}
+                onSelfReview={selfReview =>
+                  setProject(current => {
+                    const { selfReview: _old, ...rest } = current;
+                    return selfReview ? { ...rest, selfReview } : rest;
+                  })
+                }
               />
             </Suspense>
           )}

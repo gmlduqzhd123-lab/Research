@@ -178,7 +178,13 @@ export type Project = {
   checks?: string[];
   /** The submission deadline as the teacher read it in the contest notice, YYYY-MM-DD. */
   deadline?: string;
+  /** The teacher's own mock judging, by review criterion id; never part of the documents. */
+  selfReview?: Record<string, SelfScore>;
 };
+
+/** A score out of the criterion's points (or 1–5 where the contest gives none) and a short note. */
+export type SelfScore = { score: number; note: string };
+export const selfNoteLimit = 300;
 
 export type ProjectStats = { startedAt?: string; firstDraftAt?: string; exported?: Partial<Record<Kind, string>> };
 

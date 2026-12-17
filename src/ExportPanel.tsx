@@ -23,6 +23,7 @@ import { aiUseStatus, documentLabels, type ContestProfile, type ProfileId } from
 import { profileStatus } from './ContestBar';
 import { draftRewrites, percent, rewriteGoal } from './originality';
 import { FinalCheck, UsageFeedback } from './FinalCheck';
+import { MockReview } from './MockReview';
 import { finalChecks, finalProgress } from './submission';
 import type { Project } from './research';
 
@@ -53,6 +54,7 @@ export function ExportPanel({
   onRenewLegacy,
   project,
   onChecks,
+  onSelfReview,
 }: {
   profile: ContestProfile;
   draft: Draft;
@@ -81,6 +83,7 @@ export function ExportPanel({
   aiPanel: ReactNode;
   project: Project;
   onChecks: (ids: string[]) => void;
+  onSelfReview: (scores: Project['selfReview']) => void;
 }) {
   const statuses: Record<string, string> = commonReviewStatuses(draft);
   const labels = documentLabels(profile);
@@ -668,6 +671,7 @@ export function ExportPanel({
             </li>
           </ul>
         </section>
+        <MockReview profile={profile} draft={draft} scores={project.selfReview} onChange={onSelfReview} onSection={onSection} />
       </div>
       <div className="stack" role="tabpanel" id="export-panel-submit" aria-labelledby="export-tab-submit" hidden={tab !== 'submit'}>
         <div className="subtle-card submission-card">

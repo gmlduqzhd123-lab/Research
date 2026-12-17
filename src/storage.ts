@@ -9,6 +9,7 @@ import {
   historyLimit,
   metricLimit,
   referenceLimit,
+  selfNoteLimit,
   type Draft,
   type DraftVersion,
   type Evidence,
@@ -16,6 +17,7 @@ import {
   type Project,
   type ProjectStats,
   type Research,
+  type SelfScore,
 } from './research';
 
 export type Snapshot = { revision: number; project: Project; savedAt?: string };
@@ -500,6 +502,27 @@ export function parseBackup(text: string): Project {
     throw new Error('백업의 제출 점검 기록을 확인해 주세요.');
   const deadline = value.deadline;
   if (deadline !== undefined && !isDay(deadline)) throw new Error('백업의 제출 마감일을 확인해 주세요.');
+  const selfReview = value.selfReview;
+  if (
+    selfReview !== undefined &&
+    !(
+      record(selfReview) &&
+      Object.keys(selfReview).length <= 30 &&
+      Object.entries(selfReview).every(
+        ([key, item]) =>
+          key.length <= 60 &&
+          record(item) &&
+          Object.keys(item).every(field => field === 'score' || field === 'note') &&
+          typeof item.score === 'number' &&
+          Number.isFinite(item.score) &&
+          item.score >= 0 &&
+          item.score <= 100 &&
+          typeof item.note === 'string' &&
+          item.note.length <= selfNoteLimit,
+      )
+    )
+  )
+    throw new Error('백업의 모의 심사 기록을 확인해 주세요.');
   return {
     version: 2,
     profileId,
@@ -515,6 +538,7 @@ export function parseBackup(text: string): Project {
     ...(aiLog ? { aiLog: aiLog as AiLogEntry[] } : {}),
     ...(checks ? { checks: checks as string[] } : {}),
     ...(deadline ? { deadline } : {}),
+    ...(selfReview ? { selfReview: selfReview as Record<string, SelfScore> } : {}),
   };
 }
 
