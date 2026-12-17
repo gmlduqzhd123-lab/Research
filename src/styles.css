@@ -3237,3 +3237,84 @@ input[type='checkbox'] {
   padding: 7px 10px;
   font-size: 14px;
 }
+/* Assessment tool recording sheet */
+.sheet-paper {
+  font-size: 12px;
+}
+.sheet-head h1 {
+  font-size: 18px;
+  margin: 0 0 4px;
+  text-align: center;
+}
+.sheet-head p,
+.sheet-meta {
+  margin: 0 0 8px;
+  text-align: center;
+  color: #333;
+}
+.sheet-legend {
+  margin: 6px 0;
+  font-size: 11px;
+  color: #333;
+}
+.sheet-paper table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0 10px;
+}
+.sheet-paper th,
+.sheet-paper td {
+  border: 1px solid #555;
+  padding: 4px 5px;
+  vertical-align: middle;
+}
+.sheet-paper caption {
+  text-align: left;
+  font-weight: 700;
+  padding-bottom: 4px;
+}
+.sheet-grid th {
+  font-size: 11px;
+  line-height: 1.3;
+}
+.sheet-grid tbody th {
+  width: 34px;
+  text-align: center;
+  font-weight: 400;
+}
+.sheet-grid tbody td {
+  height: 20px;
+}
+.sheet-survey td {
+  height: 32px;
+}
+.sheet-survey .sheet-box {
+  width: 34px;
+  text-align: center;
+  font-size: 16px;
+}
+@media print {
+  .sheet-grid tr,
+  .sheet-survey tr {
+    break-inside: avoid;
+  }
+}
+.sheet-grid {
+  table-layout: fixed;
+}
+.sheet-grid thead th:first-child {
+  width: 9%;
+}
+.sheet-grid tbody td,
+.sheet-grid tbody th {
+  height: 17px;
+  padding-block: 2px;
+}
+.sheet-criteria {
+  font-size: 11px;
+}
+.sheet-criteria td,
+.sheet-criteria th {
+  padding: 3px 5px;
+  line-height: 1.35;
+}

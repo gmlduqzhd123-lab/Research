@@ -56,3 +56,20 @@ test('모의 심사 점수와 메모는 프로젝트에 남고 문서에는 들�
   await expect(page.locator('#mock-total')).toHaveCount(0);
   await expect.poll(() => storedProjects(page)).not.toContain('selfReview');
 });
+
+test('검사 도구 기록지를 학급 인원만큼 번호 칸으로 인쇄한다', async ({ page }) => {
+  await startContest(page, '전국현장교육연구대회');
+  await makeExampleDraft(page);
+  await goToStep(page, /실행·근거/);
+  await page.locator('#open-tool-sheet').click();
+  const sheet = page.getByRole('dialog', { name: /검사 도구 기록지/ });
+  await expect(sheet.locator('.sheet-head h1')).toHaveText('수행 평가 루브릭 기록지');
+  await expect(sheet.locator('.sheet-criteria tbody tr')).toHaveCount(3);
+  // The example class has 24 students.
+  await expect(sheet.locator('.sheet-grid tbody tr')).toHaveCount(24);
+  await expect(sheet.locator('.sheet-legend')).toContainText('잘함 ○');
+  await expect(page).toHaveTitle('수행 평가 루브릭 기록지');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator('#open-tool-sheet')).toBeFocused();
+});

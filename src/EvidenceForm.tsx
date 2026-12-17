@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   blankLesson,
   blankMetric,
@@ -29,6 +29,7 @@ import { Field, objectParticle } from './Field';
 import { PhotoPanel } from './PhotoPanel';
 import type { Photo, Project } from './research';
 import { ScheduleCard } from './ScheduleCard';
+import { ToolSheet } from './ToolSheet';
 import { fixed, pairedTest, pText, readScorePairs, smallSample, type PairedStats } from './statistics';
 
 const tLine = (stats: PairedStats) =>
@@ -318,6 +319,9 @@ export function EvidenceForm({
   project: Project;
   onDeadline: (day: string) => void;
 }) {
+  const [sheetOpen, setSheetOpen] = useState(false);
+  // Stable, so the sheet's focus and key handling are set up once.
+  const closeSheet = useCallback(() => setSheetOpen(false), []);
   // The last deleted record stays restorable until the next edit.
   const [removed, setRemoved] = useState<
     | { list: 'lessons'; index: number; item: Lesson; label: string }
@@ -741,6 +745,9 @@ export function EvidenceForm({
                 </p>
               </div>
               <span className="heading-actions">
+                <button id="open-tool-sheet" type="button" className="text-button" onClick={() => setSheetOpen(true)}>
+                  기록지 인쇄
+                </button>
                 <button
                   id="add-tool-metric"
                   type="button"
@@ -762,6 +769,7 @@ export function EvidenceForm({
                 </button>
               </span>
             </div>
+            {sheetOpen && <ToolSheet project={project} tool={tool} onClose={closeSheet} />}
             {evidence.metrics.length === 0 && (
               <div className="empty-box">등록한 지표가 없습니다. ‘+ 지표 추가’로 사전·사후에 같은 기준으로 잰 값을 적어 주세요.</div>
             )}
