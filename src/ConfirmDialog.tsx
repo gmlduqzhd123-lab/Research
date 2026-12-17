@@ -172,7 +172,8 @@ export function usePassword() {
       resolver.current = resolve;
       setRequest(next);
     });
-  const passwordDialog = (
+  // Mounted only while asking, so the page holds no extra dialog element otherwise.
+  const passwordDialog = request && (
     <PasswordDialog
       request={request}
       onClose={value => {
